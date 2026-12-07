@@ -38,6 +38,7 @@ BandColumn::BandColumn (PluginProcessor& p, int slotNumber)
     fLo = apvts.getRawParameterValue (id (schema::band::fLo));
     fHi = apvts.getRawParameterValue (id (schema::band::fHi));
     bypassValue = apvts.getRawParameterValue (id (schema::band::bypass));
+    modelValue = apvts.getRawParameterValue (id (schema::band::model));
     jassert (fLo != nullptr && fHi != nullptr && bypassValue != nullptr);
 
     select.setTitle ("Select " + name);
@@ -110,6 +111,22 @@ void BandColumn::refresh (double nowMs, bool audioRunning)
         const float alpha = bypassedLook ? 0.4f : 1.0f;
         for (auto* c : std::initializer_list<juce::Component*> { &grBar, &threshold, &ratio, &attack, &release })
             c->setAlpha (alpha);
+    }
+
+    // FET Classic and Opto Leveler bring their own ratio and timing: these stay as set (and come
+    // back with Precision) but are greyed, with the reason on the tooltip.
+    const int model = modelValue != nullptr ? juce::roundToInt (modelValue->load (std::memory_order_relaxed)) : 0;
+    if (model != shownModel)
+    {
+        shownModel = model;
+        const bool precision = model == (int) dsp::BandModel::Precision;
+        const juce::String why = model == (int) dsp::BandModel::FetClassic ? "FET Classic sets this (Model tab). Kept for Precision."
+                                                                            : "Opto Leveler sets this (Model tab). Kept for Precision.";
+        for (auto* k : { &ratio, &attack, &release })
+        {
+            k->setEnabled (precision);
+            k->getSlider().setTooltip (precision ? juce::String() : why);
+        }
     }
 
     const auto range = getRangeText();

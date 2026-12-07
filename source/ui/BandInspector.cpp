@@ -37,6 +37,12 @@ BandInspector::BandInspector (PluginProcessor& p) : processor (p)
     timingNote.setInterceptsMouseClicks (false, false);
     addChildComponent (timingNote);
 
+    modelNote.setFont (theme::label (10.0f));
+    modelNote.setColour (juce::Label::textColourId, theme::textLow);
+    modelNote.setJustificationType (juce::Justification::topLeft);
+    modelNote.setInterceptsMouseClicks (false, false);
+    addChildComponent (modelNote);
+
     // Fixed Latency is global (one setting for the whole plugin), so it stays bound whatever band is shown.
     fixedLatency.setParameter (processor.getState(), schema::global::constantLatency, "Fixed Latency", "Fixed Latency");
     fixedLatency.setTooltip ("Fixed Latency (all bands): the plugin always delays by the full 10 ms lookahead, so its "
@@ -44,10 +50,10 @@ BandInspector::BandInspector (PluginProcessor& p) : processor (p)
                              "latency changes. Greyed while Low Latency is on.");
     addChildComponent (fixedLatency);
 
-    tabs.setItems ({ "Band", "Detector", "Timing" });
+    tabs.setItems ({ "Band", "Detector", "Timing", "Model" });
     tabs.setTitle ("Inspector tab");
-    const char* tabIds[] { "action_inspectorTab_band", "action_inspectorTab_detector", "action_inspectorTab_timing" };
-    for (int i = 0; i < 3; ++i)
+    const char* tabIds[] { "action_inspectorTab_band", "action_inspectorTab_detector", "action_inspectorTab_timing", "action_inspectorTab_model" };
+    for (int i = 0; i < 4; ++i)
     {
         tabs.getCell (i)->setComponentID (tabIds[i]);
         tabs.getCell (i)->setTitle (tabs.getItemText (i) + " tab");
@@ -79,7 +85,8 @@ BandInspector::BandInspector (PluginProcessor& p) : processor (p)
     for (auto* c : std::initializer_list<juce::Component*> { &lowFreq, &highFreq, &width, &knee, &range, &makeup, &mix, &character, &stereo, &direction, &link,
                                                               &detector, &detBlend, &rmsTime, &source, &rangeMode, &followBand,
                                                               &scLow, &scHigh, &channels,
-                                                              &lookahead, &adaptiveRelease, &freqRelease, &transient })
+                                                              &lookahead, &adaptiveRelease, &freqRelease, &transient,
+                                                              &model, &fetRatio, &optoMode, &fetAttack, &fetRelease, &modelColour })
         addChildComponent (*c);
 
     setTitle ("Band inspector");
@@ -100,6 +107,7 @@ void BandInspector::updateVisibility()
     const bool onBand = bound && tab == Tab::Band;
     const bool onDetector = bound && tab == Tab::Detector;
     const bool onTiming = bound && tab == Tab::Timing;
+    const bool onModel = bound && tab == Tab::Model;
 
     for (auto* c : std::initializer_list<juce::Component*> { &lowFreq, &highFreq, &width, &knee, &range, &makeup, &mix, &character, &stereo, &direction, &link })
         c->setVisible (onBand);
@@ -108,6 +116,8 @@ void BandInspector::updateVisibility()
         c->setVisible (onDetector);
     for (auto* c : std::initializer_list<juce::Component*> { &lookahead, &adaptiveRelease, &freqRelease, &transient, &timingNote, &fixedLatency })
         c->setVisible (onTiming);
+    for (auto* c : std::initializer_list<juce::Component*> { &model, &fetRatio, &optoMode, &fetAttack, &fetRelease, &modelColour, &modelNote })
+        c->setVisible (onModel);
 
     hint.setVisible (! bound);
     tabs.setVisible (bound);
@@ -125,12 +135,12 @@ void BandInspector::setSlot (int newSlot)
     const bool bound = slot > 0;
 
     for (auto* k : { &lowFreq, &highFreq, &width, &knee, &range, &makeup, &mix, &character, &link, &detBlend, &rmsTime, &scLow, &scHigh,
-                      &lookahead, &adaptiveRelease, &freqRelease, &transient })
+                      &lookahead, &adaptiveRelease, &freqRelease, &transient, &fetAttack, &fetRelease, &modelColour })
         k->clearParameter();
-    for (auto* c : { &stereo, &direction, &detector, &source, &rangeMode, &channels })
+    for (auto* c : { &stereo, &direction, &detector, &source, &rangeMode, &channels, &model, &fetRatio, &optoMode })
         c->clearParameter();
     followBand.clearParameter();
-    detMode = scSource = scMode = stereoMode = scChan = nullptr;
+    detMode = scSource = scMode = stereoMode = scChan = bandModel = nullptr;
 
     if (bound)
     {
@@ -144,6 +154,7 @@ void BandInspector::setSlot (int newSlot)
         scMode = apvts.getRawParameterValue (id (schema::band::scMode));
         stereoMode = apvts.getRawParameterValue (id (schema::band::stereoMode));
         scChan = apvts.getRawParameterValue (id (schema::band::scChan));
+        bandModel = apvts.getRawParameterValue (id (schema::band::model));
 
         lowFreq.setParameter  (apvts, id (schema::band::fLo),        "Low Freq",   name + " Low Frequency",  colour);
         highFreq.setParameter (apvts, id (schema::band::fHi),        "High Freq",  name + " High Frequency", colour);
@@ -183,6 +194,20 @@ void BandInspector::setSlot (int newSlot)
         transient.setParameter       (apvts, id (schema::band::transient), "Transient",    name + " Transient Preservation", colour);
         adaptiveRelease.setFallbackCaption ("Adapt Rel");
         freqRelease.setFallbackCaption ("Freq Rel");
+
+        model.setParameter       (apvts, id (schema::band::model),      "Model",        name + " Compressor Model");
+        model.getCombo().setTooltip ("Precision: the clean, fully adjustable compressor. FET Classic: a fast feedback "
+                                     "compressor with stepped ratios and colour that grows with reduction. Opto Leveler: "
+                                     "a smooth optical-style leveller whose release slows after long or repeated reduction");
+        fetRatio.setParameter    (apvts, id (schema::band::fetRatio),   "FET Ratio",    name + " FET Ratio");
+        optoMode.setParameter    (apvts, id (schema::band::optoMode),   "Opto Mode",    name + " Opto Mode");
+        optoMode.getCombo().setTooltip ("Compress: gentle ratio, wide knee. Limit: high ratio, narrower knee");
+        fetAttack.setParameter   (apvts, id (schema::band::fetAttack),  "FET Attack",   name + " FET Attack", colour);
+        fetRelease.setParameter  (apvts, id (schema::band::fetRelease), "FET Release",  name + " FET Release", colour);
+        modelColour.setParameter (apvts, id (schema::band::modelColour), "Colour",      name + " Model Colour", colour);
+        fetAttack.setFallbackCaption ("Attack");
+        fetRelease.setFallbackCaption ("Release");
+        modelColour.getSlider().setTooltip ("The model's own harmonic colour, before Character. 0 % is clean");
 
         soloButton.setTitle ("Solo " + name);
         listenButton.setTitle ("Listen to the detector of " + name);
@@ -230,8 +255,37 @@ void BandInspector::refresh()
     lookahead.setEnabled (! lowLatency);
     fixedLatency.setEnabled (! lowLatency);
 
+    // Band models (SPEC section 6): the controls a model does not use are greyed, their values kept.
+    const int m = choice (bandModel);
+    const bool precision = m == (int) dsp::BandModel::Precision;
+    for (auto* c : std::initializer_list<juce::Component*> { &knee, &direction, &detector, &detBlend, &rmsTime, &source,
+                                                              &adaptiveRelease, &freqRelease, &transient })
+        if (! precision) c->setEnabled (false);
+    if (precision)
+    {
+        knee.setEnabled (true);
+        direction.setEnabled (true);
+        detector.setEnabled (true);
+        source.setEnabled (true);
+        adaptiveRelease.setEnabled (true);
+        freqRelease.setEnabled (true);
+        transient.setEnabled (true);
+    }
+    if (! precision) lookahead.setEnabled (false);
+    fetRatio.setEnabled (m == (int) dsp::BandModel::FetClassic);
+    fetAttack.setEnabled (m == (int) dsp::BandModel::FetClassic);
+    fetRelease.setEnabled (m == (int) dsp::BandModel::FetClassic);
+    optoMode.setEnabled (m == (int) dsp::BandModel::OptoLeveler);
+    modelColour.setEnabled (! precision);
+    const juce::String note = precision
+        ? "Precision uses every control on the strip and the other tabs."
+        : "This model sets its own ratio, knee and timing and listens to the band's own input. Ratio, Knee, Attack, "
+          "Release, Detector, Lookahead lead, Adaptive / Freq Release, Transient, External source and Direction Up are "
+          "greyed and kept; they return with Precision.";
+    if (modelNote.getText() != note) modelNote.setText (note, juce::dontSendNotification);
+
     const bool external = choice (scSource) == (int) dsp::DetectorSource::External;
-    warning.setVisible (external && processor.getSidechainChannelCount() == 0);
+    warning.setVisible (precision && external && processor.getSidechainChannelCount() == 0);
 }
 
 void BandInspector::paint (juce::Graphics& g)
@@ -323,5 +377,10 @@ void BandInspector::resized()
     side.removeFromTop (8);
     timingNote.setBounds (side);
     layoutRow (timingRow, { { { &lookahead }, true }, { { &adaptiveRelease }, true }, { { &freqRelease }, true }, { { &transient }, true } });
+
+    auto modelRow = body;
+    modelNote.setBounds (modelRow.removeFromRight (juce::jmin (260, modelRow.getWidth() / 3)).reduced (0, 8));
+    layoutRow (modelRow, { { { &model }, false }, { { &fetRatio, &optoMode }, false }, { { &fetAttack }, true },
+                           { { &fetRelease }, true }, { { &modelColour }, true } });
 }
 } // namespace tl::ui

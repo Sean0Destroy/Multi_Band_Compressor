@@ -64,7 +64,9 @@ private:
     std::atomic<float>* fLo = nullptr;
     std::atomic<float>* fHi = nullptr;
     std::atomic<float>* bypassValue = nullptr;
+    std::atomic<float>* modelValue = nullptr;     // schema v3: Ratio / Attack / Release are greyed under a model
     bool selected = false, bypassedLook = false;
+    int shownModel = -1;
     juce::String shownRange, shownName;
 
     Header select { *this };

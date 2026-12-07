@@ -206,7 +206,7 @@ TEST_CASE ("Editor binding audit: every widget is a parameter or a documented ac
                                                "action_presetPrevious", "action_presetNext", "action_presetMenu",
                                                "action_presetSave", "action_abA", "action_abB",
                                                "action_inspectorTab_band", "action_inspectorTab_detector",
-                                               "action_inspectorTab_timing", "action_soloBand", "action_listenBand" };
+                                               "action_inspectorTab_timing", "action_inspectorTab_model", "action_soloBand", "action_listenBand" };
     for (int slot = 1; slot <= schema::kActiveSlots; ++slot)
     {
         documentedActions.insert ("action_removeBand_" + juce::String (slot));
@@ -934,6 +934,65 @@ TEST_CASE ("Editor inspector: tabs, routing enablement and the sidechain warning
     ed.selectSlot (0);
     CHECK_FALSE (insp.isSidechainWarningShown());
     CHECK_FALSE (control<juce::Button> (ed, "action_inspectorTab_band").isVisible());
+}
+
+TEST_CASE ("Editor inspector: Model tab, contextual model controls and greyed Precision controls", "[ui][editor][m3a]")
+{
+    Rig r;
+    REQUIRE (r.editor != nullptr);
+    auto& ed = *r.editor;
+    auto& insp = ed.getInspector();
+    for (int i = 0; i < 2; ++i) r.proc.getBandSlots().createBand();
+    ed.refreshFromProcessor();
+    ed.selectSlot (2);
+
+    auto& modelCombo = control<juce::ComboBox> (ed, id (2, schema::band::model));
+    auto& fetRatio = control<juce::ComboBox> (ed, id (2, schema::band::fetRatio));
+    auto& optoMode = control<juce::ComboBox> (ed, id (2, schema::band::optoMode));
+    auto& fetAttack = control<juce::Slider> (ed, id (2, schema::band::fetAttack));
+    auto& colour = control<juce::Slider> (ed, id (2, schema::band::modelColour));
+    auto& ratio = control<juce::Slider> (ed, id (2, schema::band::ratio));
+    auto& knee = control<juce::Slider> (ed, id (2, schema::band::knee));
+
+    CHECK_FALSE (modelCombo.getParentComponent()->isVisible());
+    click (ed, "action_inspectorTab_model");
+    CHECK (insp.getTab() == ui::BandInspector::Tab::Model);
+    CHECK (modelCombo.getParentComponent()->isVisible());
+    CHECK (modelCombo.getTitle() == "Band 2 Compressor Model");
+    CHECK (fetAttack.getTextFromValue (250.0) == juce::String::fromUTF8 ("250 \xc2\xb5s"));
+
+    // Precision (the default): every Precision control is live, the model controls are greyed.
+    CHECK (ratio.isEnabled());
+    CHECK (knee.isEnabled());
+    CHECK_FALSE (fetRatio.isEnabled());
+    CHECK_FALSE (optoMode.isEnabled());
+    CHECK_FALSE (colour.isEnabled());
+
+    // FET Classic: its own controls are live; Ratio / Knee are greyed but keep their values.
+    const float ratioBefore = r.proc.getState().getRawParameterValue (id (2, schema::band::ratio))->load();
+    setPlain (r.proc, id (2, schema::band::model), 1.0f);
+    ed.refreshFromProcessor();
+    CHECK (fetRatio.isEnabled());
+    CHECK (fetAttack.isEnabled());
+    CHECK_FALSE (optoMode.isEnabled());
+    CHECK (colour.isEnabled());
+    CHECK_FALSE (ratio.isEnabled());
+    CHECK_FALSE (knee.isEnabled());
+    CHECK (r.proc.getState().getRawParameterValue (id (2, schema::band::ratio))->load() == ratioBefore);
+
+    // Opto Leveler: its mode is live, the FET controls are greyed.
+    setPlain (r.proc, id (2, schema::band::model), 2.0f);
+    ed.refreshFromProcessor();
+    CHECK (optoMode.isEnabled());
+    CHECK_FALSE (fetRatio.isEnabled());
+    CHECK_FALSE (ratio.isEnabled());
+
+    // Back to Precision: everything returns.
+    setPlain (r.proc, id (2, schema::band::model), 0.0f);
+    ed.refreshFromProcessor();
+    CHECK (ratio.isEnabled());
+    CHECK (knee.isEnabled());
+    CHECK_FALSE (colour.isEnabled());
 }
 
 TEST_CASE ("Editor master strip: automatic gain read-out, colour, clipper and overlap switches", "[ui][editor]")

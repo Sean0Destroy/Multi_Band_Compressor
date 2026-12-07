@@ -248,7 +248,7 @@ the meter is labelled "requested"; tests measure requested and applied gains sep
   recovery, retirement and engine changeover. No allocation.
 - Rates: dynamics per sample for every model (no 16-sample hold); filter coefficients and colour
   curve constants on the existing 16-sample grid; detector filter per sample.
-- Latency: none added by the models. A band switched to a model contributes 0 ms lookahead.
+- Latency: none added by the models. A band switched to a model gets no gain lead; its set lookahead still counts toward the plugin latency (§6).
 - CPU budget: 8 bands of FET or Opto at 48 kHz within 2x the Precision 8-band figure of the
   baseline benchmark on the same machine (indicative: shared virtual machine).
 
