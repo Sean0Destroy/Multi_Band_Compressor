@@ -851,6 +851,7 @@ void BandEngineBase::run (float* const* channels, int numChannels, int numSample
 
         if (externalGains != nullptr) externalGains->position += n;
         if (gainTrace != nullptr)     gainTrace->position += n;
+        if (appliedTrace != nullptr)  appliedTrace->position += n;
     }
 
     numSidechain = 0;   // the sidechain pointers are only valid for this call
@@ -947,6 +948,16 @@ void BandEngineBase::processChunk (float* const* channels, int nCh, int offset, 
         }
 
     applyOverlapBlend (nCh, n, pos);
+    if (appliedTrace != nullptr)
+        for (int bi = 0; bi < kMaxBands; ++bi)
+            if (core.isActive (bi))
+                for (int c = 0; c < nCh; ++c)
+                    if (float* dst = appliedTrace->data[bi][c])
+                    {
+                        const float* g = core.gains (bi, c);
+                        for (int j = 0; j < n && appliedTrace->position + j < appliedTrace->capacity; ++j)
+                            dst[appliedTrace->position + j] = g[j];
+                    }
     prepareBandColour (n);
     prepareModelColour (nCh, n);
     applyChunk (channels, nCh, offset, n, pos);

@@ -49,7 +49,8 @@ set(TL_TEST_SOURCES
     LowLatencyTests.cpp
     BandDirectionTests.cpp
     LegacyRenderTests.cpp
-    AnalogModelTests.cpp)
+    AnalogModelTests.cpp
+    BandModelTests.cpp)
 
 add_executable(tl_tests ${TL_TEST_SOURCES})
 

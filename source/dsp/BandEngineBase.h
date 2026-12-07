@@ -49,6 +49,7 @@ public:
 
     void setExternalGains (ExternalGains* g) noexcept final { externalGains = g; }
     void setGainTrace (GainTrace* t) noexcept final        { gainTrace = t; }
+    void setAppliedGainTrace (GainTrace* t) noexcept final { appliedTrace = t; }
 
     /** Lookahead delay currently applied to the audio, in samples (audio thread value). */
     int getLookaheadDelay() const noexcept { return lookCurrent.audio; }
@@ -290,5 +291,6 @@ private:
     std::atomic<std::uint32_t> resetCount { 0 };
     ExternalGains* externalGains = nullptr;
     GainTrace* gainTrace = nullptr;
+    GainTrace* appliedTrace = nullptr;
 };
 } // namespace tl::dsp

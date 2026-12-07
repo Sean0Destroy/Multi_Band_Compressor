@@ -248,5 +248,7 @@ public:
         process() may run concurrently. */
     virtual void setExternalGains (ExternalGains*) noexcept = 0;
     virtual void setGainTrace (GainTrace*) noexcept = 0;
+    /** The gains as applied: after Overlap Blend's correction (setGainTrace records them before it). */
+    virtual void setAppliedGainTrace (GainTrace*) noexcept {}
 };
 } // namespace tl::dsp
