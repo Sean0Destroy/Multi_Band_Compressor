@@ -85,18 +85,60 @@ around the local maximum, `fs * bin / N`, clamped to Nyquist and 20 kHz.
 | Task | Role / model | Files owned | Status |
 |---|---|---|---|
 | U0/U1 audit + contract | orchestrator (Opus 5.5) | this file, `AGENTS.md`, `CLAUDE.md` | done |
-| W1 spectrum style + hover | worker (Sonnet 5.5) | `source/ui/SpectrumView.*`, `source/ui/PeakHover.*`, `tests/SpectrumHoverTests.cpp`, `tests/SpectrumTests.cpp` | see ledger |
+| W1 spectrum style + hover | worker (Sonnet 5.5) | `source/ui/SpectrumView.*`, `source/ui/PeakHover.*`, `tests/SpectrumHoverTests.cpp`, `tests/SpectrumTests.cpp` | done, `58bf8e0`, merged `ee65982` |
 | U2/U3 layout, cards, inspector, header, views, master, integration | orchestrator | all other `source/ui/*`, `CMakeLists.txt`, `tests/EditorTests.cpp`, `tests/CMakeLists.txt` | see ledger |
 | U4 evidence | orchestrator, deterministic tools | `docs/ui/evidence/` | see ledger |
 
 ## 4. Ledger
 
-(updated at each checkpoint)
+| Stage | Commit | Result |
+|---|---|---|
+| U0/U1 audit, contract, pointers | `cb106e2` | done |
+| U2 cards, inspector + ivory meter, view tabs (restored `DynamicsView` / `RoutingView` from `0fd6d5d^`), preset centring | `b08f049` (WIP checkpoint, pushed on request of the stop hook; did not build alone) | done |
+| W1 spectrum styling + `PeakHover` | `58bf8e0` (worker branch `claude/ui-w1-spectrum-hover`) | done; 136k worker tokens against a 120k allowance (reported overrun) |
+| U3 merge + integration fixes | `ee65982`, `86554da` | done |
+| U4 gates, evidence, review packet | see §5 | see final report |
+
+Decisions taken in U3:
+- **Peak hover inside a band body:** the contract said any band hit resets. Read literally, that
+  blocks every peak inside a band (most of the plot), which contradicts reference 02. Changed to:
+  handles (dot, Range arrow, edges) block; the body does not (`SpectrumView::bandBodyBlocksPeakHover = false`, tested).
+- **Needle direction:** 0 dB at the left, 20 dB at the right, as the reference (it was the reverse). Same √ spacing and 0.12 s ballistics.
+- **Selection colour:** the selected card is amber (`theme::selection`), as the reference; the active compressor model cell too.
+
+### Differences from the visual reference (deliberate)
+
+| Reference | Implementation | Why |
+|---|---|---|
+| Card model drop-downs (OPTO / FET / PRECISION) | read-only PRECISION tag | only one per-band compressor exists |
+| FET Classic lit, Input / Output knobs, 4:1–20:1 ratio buttons | Precision lit; Threshold, Ratio (continuous), Attack, Release; Knee and Makeup in the side block | FET contract not implemented; no relabelling |
+| Range / Mix / Character / Stereo / Link row | Lo Freq, Hi Freq, Width, Range, Mix, Character, Link, Stereo Mode, Direction | every existing control kept reachable |
+| Auto Gain OFF/ON segment, Colour drop-down, Ceiling drop-down | existing toggle, Clean/Warm FET switch with Colour OS, Ceiling knob with Clip OS | preserved controls and IDs (no state change) |
+| Byp / × not shown on cards | kept on every card | band bypass and removal must stay reachable |
+| Sidechain tab as a spectrum | detector-routing view | no sidechain analyzer tap exists |
+| "Drum Bus", meter values, spectrum shape | real state and signal | illustrative values in the mock-up |
 
 ## 5. Evidence index
 
-(filled in U4)
+Screenshots are component snapshots rendered on Linux by `TL_SCREENSHOT_DIR=… build/tests/tl_tests "[.screenshot]"`
+(software renderer, 2× pixel scale), not DAW captures. Selected files are in `docs/ui/evidence/`:
+
+| File | Shows |
+|---|---|
+| `approved_default.png` | 1360 × 896 (reference aspect), 4 bands, band 2 selected, idle: no peak call-out |
+| `approved_hover_visible.png` | the same after a 1000 ms dwell near the 235 Hz test tone: one call-out |
+| `approved_view_dynamics.png`, `approved_view_sidechain.png` | the other two display views |
+| `editor_8_bands_min_size.png` | all eight bands at the minimum window size |
+| `approved_scale_125_hidpi.png` | 125 % window scale at 2× device pixels |
+
+Test signal for the approved shots: white noise (0.08) plus sines at 235 Hz, 1.6 kHz and 6.4 kHz
+through the real processor at 48 kHz.
 
 ## 6. Continuation notes
 
-(filled at checkpoints)
+- Next owner actions: visual review of `docs/ui/evidence/`, Cubase / macOS / Windows host checks,
+  owner-run Codex review (packet in the PR description), merge decision.
+- Integration prerequisites still open: a per-band compressor `model` parameter with FET Classic and
+  Opto Leveler DSP (then enable the switch cells and turn the card tag into a bound choice); a
+  sidechain analyzer tap if a sidechain spectrum is wanted.
+- Known cosmetic limit: at the minimum width the Stereo Mode / Direction captions touch.
