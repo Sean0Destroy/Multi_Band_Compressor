@@ -209,7 +209,7 @@ private:
 
     // Reused by paint (message thread only), so nothing is allocated per frame once warmed up.
     mutable std::vector<float> paintTrace;
-    mutable juce::Path pathLine, pathArea, pathTexture;
+    mutable juce::Path pathLine, pathArea;
 
     JUCE_DECLARE_NON_COPYABLE_WITH_LEAK_DETECTOR (SpectrumView)
 };

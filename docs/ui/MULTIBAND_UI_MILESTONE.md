@@ -131,6 +131,30 @@ Screenshots are component snapshots rendered on Linux by `TL_SCREENSHOT_DIR=… 
 | `editor_8_bands_min_size.png` | all eight bands at the minimum window size |
 | `approved_scale_125_hidpi.png` | 125 % window scale at 2× device pixels |
 
+### Gates (Linux x64, GCC, Release, this container)
+
+| Gate | Result |
+|---|---|
+| `cmake --build build --target ToneLegionMultiband_VST3 ToneLegionMultiband_CLAP tl_tests` | PASS, no new warnings in project files |
+| `ctest --test-dir build --output-on-failure` | PASS 275 / 275 (baseline CI on `478c7fa`: green on all four jobs, run 45530782016) |
+| `tl_tests "[ui],[undo]"` | PASS 60 cases (12 new hover cases, view, model, preset-centring cases) |
+| `tl_tests "[.screenshot]"` | PASS, 24 PNGs |
+| Audio bit-identity with the editor open (existing test) | PASS (part of ctest) |
+| macOS, Windows, AU, VST3 in a DAW, Cubase | NOT RUN (no such host here) |
+
+### Paint cost (`tl_tests "[.perf]"`, software renderer, median of 40 paints, 8 bands, two runs each)
+
+| | baseline `478c7fa` | this branch |
+|---|---|---|
+| spectrum repaint, 1× | 4.9–5.7 ms | 5.1–5.4 ms |
+| spectrum repaint, 2× | 7.5–7.6 ms | 8.5–9.0 ms |
+| whole editor, 1× | 16.7–18.4 ms | 16.7–22.7 ms |
+| whole editor, 2× | 41.5–45.3 ms | 47.0–47.7 ms (default window is larger: 1360 × 880 vs 1320 × 862) |
+
+The 30 Hz path is the spectrum repaint: +1.2 ms per frame at 2× from the violet input fill, the amber
+region and the texture (drawn as rectangles; a stroked-path version cost +3.5 ms and was replaced).
+The audio thread is untouched (no DSP or processor change).
+
 Test signal for the approved shots: white noise (0.08) plus sines at 235 Hz, 1.6 kHz and 6.4 kHz
 through the real processor at 48 kHz.
 

@@ -706,7 +706,8 @@ void SpectrumView::drawSpectrum (juce::Graphics& g, juce::Rectangle<float> plot,
         g.fillPath (pathArea);
 
         // Restrained vertical texture inside the fill: a hairline every 3 px from the trace down.
-        pathTexture.clear();
+        // Axis-aligned rectangles, not a stroked path: the same pixels at a fraction of the cost.
+        g.setColour (colour.withAlpha (0.08f));
         for (float x = plot.getX() + 1.5f; x < plot.getRight(); x += 3.0f)
         {
             const float pos = (x - plot.getX()) / kTraceStepPixels;
@@ -715,13 +716,8 @@ void SpectrumView::drawSpectrum (juce::Graphics& g, juce::Rectangle<float> plot,
             const float db = paintTrace[i0] + t * (paintTrace[i0 + 1] - paintTrace[i0]);
             const float y = juce::jlimit (plot.getY(), plot.getBottom(), yForLevelDb ((double) db));
             if (plot.getBottom() - y > 2.0f)
-            {
-                pathTexture.startNewSubPath (x, y + 1.0f);
-                pathTexture.lineTo (x, plot.getBottom());
-            }
+                g.fillRect (juce::Rectangle<float> (x - 0.5f, y + 1.0f, 1.0f, plot.getBottom() - y - 1.0f));
         }
-        g.setColour (colour.withAlpha (0.08f));
-        g.strokePath (pathTexture, juce::PathStrokeType (1.0f));
     }
     else
     {
