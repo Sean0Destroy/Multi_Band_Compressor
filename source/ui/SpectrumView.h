@@ -4,9 +4,11 @@
 
 #include <array>
 #include <functional>
+#include <optional>
 #include <vector>
 
 #include "PluginProcessor.h"
+#include "PeakHover.h"
 #include "Theme.h"
 #include "analysis/SpectrumAnalyzer.h"
 
@@ -86,6 +88,26 @@ public:
     const analysis::SpectrumAnalyzer& inputAnalyzer() const noexcept  { return analyzerIn; }
     const analysis::SpectrumAnalyzer& outputAnalyzer() const noexcept { return analyzerOut; }
 
+    // ---- Peak call-out (one, only after a 1 s hover over a peak of the output trace) --------------
+    /** Clock in milliseconds (monotonic). Default: juce::Time::getMillisecondCounterHiRes. */
+    void setClockForTesting (std::function<double()> millisecondClock);
+    /** Drives the hover without a real mouse (mouseMove / mouseExit call these). */
+    void hoverAt (juce::Point<float>);
+    void hoverExit();
+    /** Re-evaluates the hover now (refresh() calls it every UI tick). */
+    void updatePeakHover();
+    /** Hides the call-out and demands a fresh full second: tab change, resize / scale, close. */
+    void resetPeakHover();
+    bool isPeakCalloutVisible() const noexcept { return peakHover.isVisible(); }
+    double getPeakCalloutHz() const noexcept { return peakHover.isVisible() ? peakHover.target().hz : 0.0; }
+    /** Text, leader and diamond together, inside plotBounds(); empty while hidden. */
+    juce::Rectangle<float> getPeakCalloutBounds() const noexcept { return peakHover.isVisible() ? calloutBounds : juce::Rectangle<float>(); }
+    /** Tests only: the output analyzer, to feed known signals without the audio FIFO. */
+    analysis::SpectrumAnalyzer& outputAnalyzerForTesting() noexcept { return analyzerOut; }
+    /** A pointer inside a band's frequency range is a band hit (band editing has priority) and
+        never starts a peak dwell. Set false to allow peaks under a band's body. */
+    static constexpr bool bandBodyBlocksPeakHover = true;
+
     void paint (juce::Graphics&) override;
     void mouseMove (const juce::MouseEvent&) override;
     void mouseDown (const juce::MouseEvent&) override;
@@ -150,6 +172,12 @@ private:
     void drawSpectrum (juce::Graphics&, juce::Rectangle<float> plot, const analysis::SpectrumAnalyzer&, juce::Colour, bool fill) const;
     void drawBands (juce::Graphics&, juce::Rectangle<float> plot) const;
     void drawResponse (juce::Graphics&, juce::Rectangle<float> plot) const;
+    void drawSelectedRegion (juce::Graphics&, juce::Rectangle<float> plot) const;
+    void drawHandles (juce::Graphics&) const;
+    void drawPeakCallout (juce::Graphics&) const;
+    void fillTrace (const analysis::SpectrumAnalyzer&, juce::Rectangle<float> plot, std::vector<float>& dbOut) const;
+    std::optional<PeakHover::Peak> findPeakNear (juce::Point<float> pointer, juce::Rectangle<float> plot);
+    void layoutCallout (juce::Rectangle<float> plot, float peakX, float peakY);
 
     PluginProcessor& processor;
     std::array<BandParams, schema::kActiveSlots> params {};
@@ -167,6 +195,19 @@ private:
     std::vector<juce::RangedAudioParameter*> gestureParams;   // the parameters with an open gesture
     int gestureSlot = 0;
     Hit hover;
+
+    // Peak call-out
+    PeakHover peakHover;
+    std::function<double()> clock;
+    std::optional<juce::Point<float>> hoverPos;
+    std::vector<float> hoverTrace;                    // displayed output trace in dB, one value per column
+    juce::Rectangle<float> calloutBounds, calloutText;
+    juce::Point<float> calloutDiamond, calloutLeaderEnd;
+    juce::String calloutLabel;
+
+    // Reused by paint (message thread only), so nothing is allocated per frame once warmed up.
+    mutable std::vector<float> paintTrace;
+    mutable juce::Path pathLine, pathArea, pathTexture;
 
     JUCE_DECLARE_NON_COPYABLE_WITH_LEAK_DETECTOR (SpectrumView)
 };

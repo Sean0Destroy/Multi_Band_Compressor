@@ -134,6 +134,8 @@ set(TL_UI_SOURCES
     source/ui/ConsoleMeters.cpp
     source/ui/MeterRail.h
     source/ui/MeterRail.cpp
+    source/ui/PeakHover.h
+    source/ui/PeakHover.cpp
     source/ui/SpectrumView.h
     source/ui/SpectrumView.cpp
     source/ui/DynamicsView.h
