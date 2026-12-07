@@ -27,6 +27,7 @@ set(TL_TEST_SOURCES
     GainStagingTests.cpp
     RoutingTests.cpp
     SpectrumTests.cpp
+    SpectrumHoverTests.cpp
     MeterTests.cpp
     OutputStageTests.cpp
     LookaheadTests.cpp

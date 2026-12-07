@@ -138,4 +138,10 @@ inline double contrastRatio (juce::Colour a, juce::Colour b) noexcept
     const double la = relativeLuminance (a), lb = relativeLuminance (b);
     return (juce::jmax (la, lb) + 0.05) / (juce::jmin (la, lb) + 0.05);
 }
+
+// ---- Spectrum (W1) ----
+inline const juce::Colour spectrumIn      { 0xff7d74d6 };   // input trace: quiet indigo, under the output
+inline const juce::Colour spectrumAmber   { 0xfff0a948 };   // the selected band's region and edges
+inline const juce::Colour spectrumCallout { 0xffe4f0f8 };   // peak call-out text, leader and diamond
+// ---- end Spectrum (W1) ----
 } // namespace tl::ui::theme
