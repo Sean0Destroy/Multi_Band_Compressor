@@ -29,222 +29,270 @@
 26|b1_character|B1 Character|float|0|100|0|0|50||1|1|1984183033
 27|b1_width|B1 Width|float|25|400|0|100|100||1|2|220140950
 28|b1_dynDir|B1 Direction|choice|0|1|1|0|0|Down;Up|1|2|2000476548
-29|b2_bypass|B2 Bypass|bool|0|1|1|0|1||1|1|1538632695
-30|b2_fLo|B2 Low Freq|float|10|30000|0|120|547.7||1|1|707279834
-31|b2_fHi|B2 High Freq|float|10|30000|0|400|547.7||1|1|707279704
-32|b2_thresh|B2 Threshold|float|-80|12|0.1|-18|-34||1|1|2038320971
-33|b2_ratio|B2 Ratio|float|1|100|0|2|6||1|1|1102803740
-34|b2_knee|B2 Knee|float|0|24|0|6|12||1|1|451019794
-35|b2_attack|B2 Attack|float|0.01|300|0|10|1.732||1|1|1505504599
-36|b2_release|B2 Release|float|5|5000|0|150|158.1||1|1|1191955160
-37|b2_range|B2 Range|float|0|48|0|24|24||1|1|1102797902
-38|b2_makeup|B2 Makeup|float|-24|24|0|0|0||1|1|1831243800
-39|b2_mix|B2 Mix|float|0|100|0|100|50||1|1|707287469
-40|b2_detMode|B2 Detector|choice|0|2|1|0|1|Peak;RMS;Blend|1|1|1658491687
-41|b2_detBlend|B2 Det Blend|float|0|1|0|0.5|0.5||1|1|2010871629
-42|b2_rmsTime|B2 RMS Time|float|1|300|0|30|17.32||1|1|1426954070
-43|b2_stereoMode|B2 Stereo Mode|choice|0|4|1|0|2|Stereo;Left/Right;Mid;Side;Mid/Side|1|1|951101770
-44|b2_link|B2 Link|float|0|100|0|100|50||1|1|451045065
-45|b2_scSource|B2 SC Source|choice|0|1|1|0|0|Main;External|1|1|1852775898
-46|b2_scMode|B2 SC Range Mode|choice|0|2|1|0|1|Own;Band;Custom|0|1|2003981090
-47|b2_scRef|B2 SC Range Band|int|1|16|1|1|8||0|1|1103754036
-48|b2_scLo|B2 SC Low Freq|float|10|30000|0|120|547.7||1|1|451246786
-49|b2_scHi|B2 SC High Freq|float|10|30000|0|400|547.7||1|1|451246656
-50|b2_scChan|B2 SC Channel|choice|0|4|1|0|2|L/R;Mid;Side;Max;Sum|1|1|2003676369
-51|b2_lookahead|B2 Lookahead|float|0|10|0|0|5||0|1|1902144787
-52|b2_adaptRel|B2 Adaptive Rel|float|0|100|0|0|50||1|1|1836135782
-53|b2_freqRel|B2 Freq Rel|float|0|100|0|0|50||1|1|1645386194
-54|b2_transient|B2 Transient|float|0|100|0|0|50||1|1|1823266075
-55|b2_character|B2 Character|float|0|100|0|0|50||1|1|187231674
-56|b2_width|B2 Width|float|25|400|0|100|100||1|2|1107644631
-57|b2_dynDir|B2 Direction|choice|0|1|1|0|0|Down;Up|1|2|1595803235
-58|b3_bypass|B3 Bypass|bool|0|1|1|0|1||1|1|1133959382
-59|b3_fLo|B3 Low Freq|float|10|30000|0|400|547.7||1|1|708203355
-60|b3_fHi|B3 High Freq|float|10|30000|0|1000|547.7||1|1|708203225
-61|b3_thresh|B3 Threshold|float|-80|12|0.1|-18|-34||1|1|1633647658
-62|b3_ratio|B3 Ratio|float|1|100|0|2|6||1|1|1990307421
-63|b3_knee|B3 Knee|float|0|24|0|6|12||1|1|479648945
-64|b3_attack|B3 Attack|float|0.01|300|0|10|1.732||1|1|1100831286
-65|b3_release|B3 Release|float|5|5000|0|150|158.1||1|1|1531984345
-66|b3_range|B3 Range|float|0|48|0|24|24||1|1|1990301583
-67|b3_makeup|B3 Makeup|float|-24|24|0|0|0||1|1|1426570487
-68|b3_mix|B3 Mix|float|0|100|0|100|50||1|1|708210990
-69|b3_detMode|B3 Detector|choice|0|2|1|0|1|Peak;RMS;Blend|1|1|1998520872
-70|b3_detBlend|B3 Det Blend|float|0|1|0|0.5|0.5||1|1|1814358124
-71|b3_rmsTime|B3 RMS Time|float|1|300|0|30|17.32||1|1|1766983255
-72|b3_stereoMode|B3 Stereo Mode|choice|0|4|1|0|2|Stereo;Left/Right;Mid;Side;Mid/Side|1|1|1080184489
-73|b3_link|B3 Link|float|0|100|0|100|50||1|1|479674216
-74|b3_scSource|B3 SC Source|choice|0|1|1|0|0|Main;External|1|1|1656262393
-75|b3_scMode|B3 SC Range Mode|choice|0|2|1|0|1|Own;Band;Custom|0|1|1599307777
-76|b3_scRef|B3 SC Range Band|int|1|16|1|1|8||0|1|1991257717
-77|b3_scLo|B3 SC Low Freq|float|10|30000|0|400|547.7||1|1|479875937
-78|b3_scHi|B3 SC High Freq|float|10|30000|0|1000|547.7||1|1|479875807
-79|b3_scChan|B3 SC Channel|choice|0|4|1|0|2|L/R;Mid;Side;Max;Sum|1|1|1599003056
-80|b3_lookahead|B3 Lookahead|float|0|10|0|0|5||0|1|105193428
-81|b3_adaptRel|B3 Adaptive Rel|float|0|100|0|0|50||1|1|1639622277
-82|b3_freqRel|B3 Freq Rel|float|0|100|0|0|50||1|1|1985415379
-83|b3_transient|B3 Transient|float|0|100|0|0|50||1|1|26314716
-84|b3_character|B3 Character|float|0|100|0|0|50||1|1|537763963
-85|b3_width|B3 Width|float|25|400|0|100|100||1|2|1995148312
-86|b3_dynDir|B3 Direction|choice|0|1|1|0|0|Down;Up|1|2|1191129922
-87|b4_bypass|B4 Bypass|bool|0|1|1|0|1||1|1|729286069
-88|b4_fLo|B4 Low Freq|float|10|30000|0|1000|547.7||1|1|709126876
-89|b4_fHi|B4 High Freq|float|10|30000|0|2500|547.7||1|1|709126746
-90|b4_thresh|B4 Threshold|float|-80|12|0.1|-18|-34||1|1|1228974345
-91|b4_ratio|B4 Ratio|float|1|100|0|2|6||1|1|730327454
-92|b4_knee|B4 Knee|float|0|24|0|6|12||1|1|508278096
-93|b4_attack|B4 Attack|float|0.01|300|0|10|1.732||1|1|696157973
-94|b4_release|B4 Release|float|5|5000|0|150|158.1||1|1|1872013530
-95|b4_range|B4 Range|float|0|48|0|24|24||1|1|730321616
-96|b4_makeup|B4 Makeup|float|-24|24|0|0|0||1|1|1021897174
-97|b4_mix|B4 Mix|float|0|100|0|100|50||1|1|709134511
-98|b4_detMode|B4 Detector|choice|0|2|1|0|1|Peak;RMS;Blend|1|1|191066409
-99|b4_detBlend|B4 Det Blend|float|0|1|0|0.5|0.5||1|1|1617844619
-100|b4_rmsTime|B4 RMS Time|float|1|300|0|30|17.32||1|1|2107012440
-101|b4_stereoMode|B4 Stereo Mode|choice|0|4|1|0|2|Stereo;Left/Right;Mid;Side;Mid/Side|1|1|1209267208
-102|b4_link|B4 Link|float|0|100|0|100|50||1|1|508303367
-103|b4_scSource|B4 SC Source|choice|0|1|1|0|0|Main;External|1|1|1459748888
-104|b4_scMode|B4 SC Range Mode|choice|0|2|1|0|1|Own;Band;Custom|0|1|1194634464
-105|b4_scRef|B4 SC Range Band|int|1|16|1|1|8||0|1|731277750
-106|b4_scLo|B4 SC Low Freq|float|10|30000|0|1000|547.7||1|1|508505088
-107|b4_scHi|B4 SC High Freq|float|10|30000|0|2500|547.7||1|1|508504958
-108|b4_scChan|B4 SC Channel|choice|0|4|1|0|2|L/R;Mid;Side;Max;Sum|1|1|1194329743
-109|b4_lookahead|B4 Lookahead|float|0|10|0|0|5||0|1|455725717
-110|b4_adaptRel|B4 Adaptive Rel|float|0|100|0|0|50||1|1|1443108772
-111|b4_freqRel|B4 Freq Rel|float|0|100|0|0|50||1|1|177960916
-112|b4_transient|B4 Transient|float|0|100|0|0|50||1|1|376847005
-113|b4_character|B4 Character|float|0|100|0|0|50||1|1|888296252
-114|b4_width|B4 Width|float|25|400|0|100|100||1|2|735168345
-115|b4_dynDir|B4 Direction|choice|0|1|1|0|0|Down;Up|1|2|786456609
-116|b5_bypass|B5 Bypass|bool|0|1|1|0|1||1|1|324612756
-117|b5_fLo|B5 Low Freq|float|10|30000|0|2500|547.7||1|1|710050397
-118|b5_fHi|B5 High Freq|float|10|30000|0|5000|547.7||1|1|710050267
-119|b5_thresh|B5 Threshold|float|-80|12|0.1|-18|-34||1|1|824301032
-120|b5_ratio|B5 Ratio|float|1|100|0|2|6||1|1|1617831135
-121|b5_knee|B5 Knee|float|0|24|0|6|12||1|1|536907247
-122|b5_attack|B5 Attack|float|0.01|300|0|10|1.732||1|1|291484660
-123|b5_release|B5 Release|float|5|5000|0|150|158.1||1|1|64559067
-124|b5_range|B5 Range|float|0|48|0|24|24||1|1|1617825297
-125|b5_makeup|B5 Makeup|float|-24|24|0|0|0||1|1|617223861
-126|b5_mix|B5 Mix|float|0|100|0|100|50||1|1|710058032
-127|b5_detMode|B5 Detector|choice|0|2|1|0|1|Peak;RMS;Blend|1|1|531095594
-128|b5_detBlend|B5 Det Blend|float|0|1|0|0.5|0.5||1|1|1421331114
-129|b5_rmsTime|B5 RMS Time|float|1|300|0|30|17.32||1|1|299557977
-130|b5_stereoMode|B5 Stereo Mode|choice|0|4|1|0|2|Stereo;Left/Right;Mid;Side;Mid/Side|1|1|1338349927
-131|b5_link|B5 Link|float|0|100|0|100|50||1|1|536932518
-132|b5_scSource|B5 SC Source|choice|0|1|1|0|0|Main;External|1|1|1263235383
-133|b5_scMode|B5 SC Range Mode|choice|0|2|1|0|1|Own;Band;Custom|0|1|789961151
-134|b5_scRef|B5 SC Range Band|int|1|16|1|1|8||0|1|1618781431
-135|b5_scLo|B5 SC Low Freq|float|10|30000|0|2500|547.7||1|1|537134239
-136|b5_scHi|B5 SC High Freq|float|10|30000|0|5000|547.7||1|1|537134109
-137|b5_scChan|B5 SC Channel|choice|0|4|1|0|2|L/R;Mid;Side;Max;Sum|1|1|789656430
-138|b5_lookahead|B5 Lookahead|float|0|10|0|0|5||0|1|806258006
-139|b5_adaptRel|B5 Adaptive Rel|float|0|100|0|0|50||1|1|1246595267
-140|b5_freqRel|B5 Freq Rel|float|0|100|0|0|50||1|1|517990101
-141|b5_transient|B5 Transient|float|0|100|0|0|50||1|1|727379294
-142|b5_character|B5 Character|float|0|100|0|0|50||1|1|1238828541
-143|b5_width|B5 Width|float|25|400|0|100|100||1|2|1622672026
-144|b5_dynDir|B5 Direction|choice|0|1|1|0|0|Down;Up|1|2|381783296
-145|b6_bypass|B6 Bypass|bool|0|1|1|0|1||1|1|2067423091
-146|b6_fLo|B6 Low Freq|float|10|30000|0|5000|547.7||1|1|710973918
-147|b6_fHi|B6 High Freq|float|10|30000|0|8000|547.7||1|1|710973788
-148|b6_thresh|B6 Threshold|float|-80|12|0.1|-18|-34||1|1|419627719
-149|b6_ratio|B6 Ratio|float|1|100|0|2|6||1|1|357851168
-150|b6_knee|B6 Knee|float|0|24|0|6|12||1|1|565536398
-151|b6_attack|B6 Attack|float|0.01|300|0|10|1.732||1|1|2034294995
-152|b6_release|B6 Release|float|5|5000|0|150|158.1||1|1|404588252
-153|b6_range|B6 Range|float|0|48|0|24|24||1|1|357845330
-154|b6_makeup|B6 Makeup|float|-24|24|0|0|0||1|1|212550548
-155|b6_mix|B6 Mix|float|0|100|0|100|50||1|1|710981553
-156|b6_detMode|B6 Detector|choice|0|2|1|0|1|Peak;RMS;Blend|1|1|871124779
-157|b6_detBlend|B6 Det Blend|float|0|1|0|0.5|0.5||1|1|1224817609
-158|b6_rmsTime|B6 RMS Time|float|1|300|0|30|17.32||1|1|639587162
-159|b6_stereoMode|B6 Stereo Mode|choice|0|4|1|0|2|Stereo;Left/Right;Mid;Side;Mid/Side|1|1|1467432646
-160|b6_link|B6 Link|float|0|100|0|100|50||1|1|565561669
-161|b6_scSource|B6 SC Source|choice|0|1|1|0|0|Main;External|1|1|1066721878
-162|b6_scMode|B6 SC Range Mode|choice|0|2|1|0|1|Own;Band;Custom|0|1|385287838
-163|b6_scRef|B6 SC Range Band|int|1|16|1|1|8||0|1|358801464
-164|b6_scLo|B6 SC Low Freq|float|10|30000|0|5000|547.7||1|1|565763390
-165|b6_scHi|B6 SC High Freq|float|10|30000|0|8000|547.7||1|1|565763260
-166|b6_scChan|B6 SC Channel|choice|0|4|1|0|2|L/R;Mid;Side;Max;Sum|1|1|384983117
-167|b6_lookahead|B6 Lookahead|float|0|10|0|0|5||0|1|1156790295
-168|b6_adaptRel|B6 Adaptive Rel|float|0|100|0|0|50||1|1|1050081762
-169|b6_freqRel|B6 Freq Rel|float|0|100|0|0|50||1|1|858019286
-170|b6_transient|B6 Transient|float|0|100|0|0|50||1|1|1077911583
-171|b6_character|B6 Character|float|0|100|0|0|50||1|1|1589360830
-172|b6_width|B6 Width|float|25|400|0|100|100||1|2|362692059
-173|b6_dynDir|B6 Direction|choice|0|1|1|0|0|Down;Up|1|2|2124593631
-174|b7_bypass|B7 Bypass|bool|0|1|1|0|1||1|1|1662749778
-175|b7_fLo|B7 Low Freq|float|10|30000|0|8000|547.7||1|1|711897439
-176|b7_fHi|B7 High Freq|float|10|30000|0|12000|547.7||1|1|711897309
-177|b7_thresh|B7 Threshold|float|-80|12|0.1|-18|-34||1|1|14954406
-178|b7_ratio|B7 Ratio|float|1|100|0|2|6||1|1|1245354849
-179|b7_knee|B7 Knee|float|0|24|0|6|12||1|1|594165549
-180|b7_attack|B7 Attack|float|0.01|300|0|10|1.732||1|1|1629621682
-181|b7_release|B7 Release|float|5|5000|0|150|158.1||1|1|744617437
-182|b7_range|B7 Range|float|0|48|0|24|24||1|1|1245349011
-183|b7_makeup|B7 Makeup|float|-24|24|0|0|0||1|1|1955360883
-184|b7_mix|B7 Mix|float|0|100|0|100|50||1|1|711905074
-185|b7_detMode|B7 Detector|choice|0|2|1|0|1|Peak;RMS;Blend|1|1|1211153964
-186|b7_detBlend|B7 Det Blend|float|0|1|0|0.5|0.5||1|1|1028304104
-187|b7_rmsTime|B7 RMS Time|float|1|300|0|30|17.32||1|1|979616347
-188|b7_stereoMode|B7 Stereo Mode|choice|0|4|1|0|2|Stereo;Left/Right;Mid;Side;Mid/Side|1|1|1596515365
-189|b7_link|B7 Link|float|0|100|0|100|50||1|1|594190820
-190|b7_scSource|B7 SC Source|choice|0|1|1|0|0|Main;External|1|1|870208373
-191|b7_scMode|B7 SC Range Mode|choice|0|2|1|0|1|Own;Band;Custom|0|1|2128098173
-192|b7_scRef|B7 SC Range Band|int|1|16|1|1|8||0|1|1246305145
-193|b7_scLo|B7 SC Low Freq|float|10|30000|0|8000|547.7||1|1|594392541
-194|b7_scHi|B7 SC High Freq|float|10|30000|0|12000|547.7||1|1|594392411
-195|b7_scChan|B7 SC Channel|choice|0|4|1|0|2|L/R;Mid;Side;Max;Sum|1|1|2127793452
-196|b7_lookahead|B7 Lookahead|float|0|10|0|0|5||0|1|1507322584
-197|b7_adaptRel|B7 Adaptive Rel|float|0|100|0|0|50||1|1|853568257
-198|b7_freqRel|B7 Freq Rel|float|0|100|0|0|50||1|1|1198048471
-199|b7_transient|B7 Transient|float|0|100|0|0|50||1|1|1428443872
-200|b7_character|B7 Character|float|0|100|0|0|50||1|1|1939893119
-201|b7_width|B7 Width|float|25|400|0|100|100||1|2|1250195740
-202|b7_dynDir|B7 Direction|choice|0|1|1|0|0|Down;Up|1|2|1719920318
-203|b8_bypass|B8 Bypass|bool|0|1|1|0|1||1|1|1258076465
-204|b8_fLo|B8 Low Freq|float|10|30000|0|12000|547.7||1|1|712820960
-205|b8_fHi|B8 High Freq|float|10|30000|0|20000|547.7||1|1|712820830
-206|b8_thresh|B8 Threshold|float|-80|12|0.1|-18|-34||1|1|1757764741
-207|b8_ratio|B8 Ratio|float|1|100|0|2|6||1|1|2132858530
-208|b8_knee|B8 Knee|float|0|24|0|6|12||1|1|622794700
-209|b8_attack|B8 Attack|float|0.01|300|0|10|1.732||1|1|1224948369
-210|b8_release|B8 Release|float|5|5000|0|150|158.1||1|1|1084646622
-211|b8_range|B8 Range|float|0|48|0|24|24||1|1|2132852692
-212|b8_makeup|B8 Makeup|float|-24|24|0|0|0||1|1|1550687570
-213|b8_mix|B8 Mix|float|0|100|0|100|50||1|1|712828595
-214|b8_detMode|B8 Detector|choice|0|2|1|0|1|Peak;RMS;Blend|1|1|1551183149
-215|b8_detBlend|B8 Det Blend|float|0|1|0|0.5|0.5||1|1|831790599
-216|b8_rmsTime|B8 RMS Time|float|1|300|0|30|17.32||1|1|1319645532
-217|b8_stereoMode|B8 Stereo Mode|choice|0|4|1|0|2|Stereo;Left/Right;Mid;Side;Mid/Side|1|1|1725598084
-218|b8_link|B8 Link|float|0|100|0|100|50||1|1|622819971
-219|b8_scSource|B8 SC Source|choice|0|1|1|0|0|Main;External|1|1|673694868
-220|b8_scMode|B8 SC Range Mode|choice|0|2|1|0|1|Own;Band;Custom|0|1|1723424860
-221|b8_scRef|B8 SC Range Band|int|1|16|1|1|8||0|1|2133808826
-222|b8_scLo|B8 SC Low Freq|float|10|30000|0|12000|547.7||1|1|623021692
-223|b8_scHi|B8 SC High Freq|float|10|30000|0|20000|547.7||1|1|623021562
-224|b8_scChan|B8 SC Channel|choice|0|4|1|0|2|L/R;Mid;Side;Max;Sum|1|1|1723120139
-225|b8_lookahead|B8 Lookahead|float|0|10|0|0|5||0|1|1857854873
-226|b8_adaptRel|B8 Adaptive Rel|float|0|100|0|0|50||1|1|657054752
-227|b8_freqRel|B8 Freq Rel|float|0|100|0|0|50||1|1|1538077656
-228|b8_transient|B8 Transient|float|0|100|0|0|50||1|1|1778976161
-229|b8_character|B8 Character|float|0|100|0|0|50||1|1|142941760
-230|b8_width|B8 Width|float|25|400|0|100|100||1|2|2137699421
-231|b8_dynDir|B8 Direction|choice|0|1|1|0|0|Down;Up|1|2|1315247005
-232|inGain|Input Gain|float|-24|24|0|0|0||1|1|962376260
-233|outGain|Output Gain|float|-24|24|0|0|0||1|1|1040127981
-234|mix|Mix|float|0|100|0|100|50||1|1|108124
-235|quality|Quality|choice|0|1|1|0|0|Zero Latency;Linear Phase|0|1|651215103
-236|lpLength|LP Length|choice|0|2|1|1|1|Short;Medium;Long|0|1|2133590410
-237|oversampling|Oversampling|choice|0|3|1|0|2|Off;2x;4x;8x|0|1|1420097723
-238|constantLatency|Constant Latency|bool|0|1|1|0|1||0|1|1333092538
-239|overlapMode|Overlap Mode|choice|0|2|1|0|1|Stack;Blend;Split|1|1|1732212362
-240|charModel|Character Model|choice|0|1|1|0|0|Clean;Warm FET|1|1|1546067315
-241|charDrive|Character Drive|float|0|100|0|0|50||1|1|1537850324
-242|autoGain|Auto Gain|bool|0|1|1|0|1||1|1|1438330318
-243|clipMode|Clip Mode|choice|0|2|1|0|1|Off;Soft;Hard|1|1|917580051
-244|clipCeiling|Clip Ceiling|float|-6|0|0|-0.3|-3||1|1|1888964429
-245|clipOversampling|Clip Oversampling|choice|0|3|1|0|2|Off;2x;4x;8x|0|1|2142533675
-246|lowLatency|Low Latency|bool|0|1|1|0|1||0|2|46504714
-247|bypass|Bypass|bool|0|1|1|0|1||1|1|773352680
+29|b1_model|B1 Model|choice|0|2|1|0|1|Precision;FET Classic;Opto Leveler|1|3|211084025
+30|b1_fetRatio|B1 FET Ratio|choice|0|3|1|0|2|4:1;8:1;12:1;20:1|1|3|1412501414
+31|b1_fetAttack|B1 FET Attack|float|20|800|0|250|126.5||1|3|368714253
+32|b1_fetRelease|B1 FET Release|float|50|1100|0|250|234.5||1|3|311192802
+33|b1_optoMode|B1 Opto Mode|choice|0|1|1|0|0|Compress;Limit|1|3|1116712463
+34|b1_modelColour|B1 Model Colour|float|0|100|0|50|50||1|3|2054598181
+35|b2_bypass|B2 Bypass|bool|0|1|1|0|1||1|1|1538632695
+36|b2_fLo|B2 Low Freq|float|10|30000|0|120|547.7||1|1|707279834
+37|b2_fHi|B2 High Freq|float|10|30000|0|400|547.7||1|1|707279704
+38|b2_thresh|B2 Threshold|float|-80|12|0.1|-18|-34||1|1|2038320971
+39|b2_ratio|B2 Ratio|float|1|100|0|2|6||1|1|1102803740
+40|b2_knee|B2 Knee|float|0|24|0|6|12||1|1|451019794
+41|b2_attack|B2 Attack|float|0.01|300|0|10|1.732||1|1|1505504599
+42|b2_release|B2 Release|float|5|5000|0|150|158.1||1|1|1191955160
+43|b2_range|B2 Range|float|0|48|0|24|24||1|1|1102797902
+44|b2_makeup|B2 Makeup|float|-24|24|0|0|0||1|1|1831243800
+45|b2_mix|B2 Mix|float|0|100|0|100|50||1|1|707287469
+46|b2_detMode|B2 Detector|choice|0|2|1|0|1|Peak;RMS;Blend|1|1|1658491687
+47|b2_detBlend|B2 Det Blend|float|0|1|0|0.5|0.5||1|1|2010871629
+48|b2_rmsTime|B2 RMS Time|float|1|300|0|30|17.32||1|1|1426954070
+49|b2_stereoMode|B2 Stereo Mode|choice|0|4|1|0|2|Stereo;Left/Right;Mid;Side;Mid/Side|1|1|951101770
+50|b2_link|B2 Link|float|0|100|0|100|50||1|1|451045065
+51|b2_scSource|B2 SC Source|choice|0|1|1|0|0|Main;External|1|1|1852775898
+52|b2_scMode|B2 SC Range Mode|choice|0|2|1|0|1|Own;Band;Custom|0|1|2003981090
+53|b2_scRef|B2 SC Range Band|int|1|16|1|1|8||0|1|1103754036
+54|b2_scLo|B2 SC Low Freq|float|10|30000|0|120|547.7||1|1|451246786
+55|b2_scHi|B2 SC High Freq|float|10|30000|0|400|547.7||1|1|451246656
+56|b2_scChan|B2 SC Channel|choice|0|4|1|0|2|L/R;Mid;Side;Max;Sum|1|1|2003676369
+57|b2_lookahead|B2 Lookahead|float|0|10|0|0|5||0|1|1902144787
+58|b2_adaptRel|B2 Adaptive Rel|float|0|100|0|0|50||1|1|1836135782
+59|b2_freqRel|B2 Freq Rel|float|0|100|0|0|50||1|1|1645386194
+60|b2_transient|B2 Transient|float|0|100|0|0|50||1|1|1823266075
+61|b2_character|B2 Character|float|0|100|0|0|50||1|1|187231674
+62|b2_width|B2 Width|float|25|400|0|100|100||1|2|1107644631
+63|b2_dynDir|B2 Direction|choice|0|1|1|0|0|Down;Up|1|2|1595803235
+64|b2_model|B2 Model|choice|0|2|1|0|1|Precision;FET Classic;Opto Leveler|1|3|1098587706
+65|b2_fetRatio|B2 FET Ratio|choice|0|3|1|0|2|4:1;8:1;12:1;20:1|1|3|1215987909
+66|b2_fetAttack|B2 FET Attack|float|20|800|0|250|126.5||1|3|719246542
+67|b2_fetRelease|B2 FET Release|float|50|1100|0|250|234.5||1|3|440275521
+68|b2_optoMode|B2 Opto Mode|choice|0|1|1|0|0|Compress;Limit|1|3|920198958
+69|b2_modelColour|B2 Model Colour|float|0|100|0|50|50||1|3|1761195174
+70|b3_bypass|B3 Bypass|bool|0|1|1|0|1||1|1|1133959382
+71|b3_fLo|B3 Low Freq|float|10|30000|0|400|547.7||1|1|708203355
+72|b3_fHi|B3 High Freq|float|10|30000|0|1000|547.7||1|1|708203225
+73|b3_thresh|B3 Threshold|float|-80|12|0.1|-18|-34||1|1|1633647658
+74|b3_ratio|B3 Ratio|float|1|100|0|2|6||1|1|1990307421
+75|b3_knee|B3 Knee|float|0|24|0|6|12||1|1|479648945
+76|b3_attack|B3 Attack|float|0.01|300|0|10|1.732||1|1|1100831286
+77|b3_release|B3 Release|float|5|5000|0|150|158.1||1|1|1531984345
+78|b3_range|B3 Range|float|0|48|0|24|24||1|1|1990301583
+79|b3_makeup|B3 Makeup|float|-24|24|0|0|0||1|1|1426570487
+80|b3_mix|B3 Mix|float|0|100|0|100|50||1|1|708210990
+81|b3_detMode|B3 Detector|choice|0|2|1|0|1|Peak;RMS;Blend|1|1|1998520872
+82|b3_detBlend|B3 Det Blend|float|0|1|0|0.5|0.5||1|1|1814358124
+83|b3_rmsTime|B3 RMS Time|float|1|300|0|30|17.32||1|1|1766983255
+84|b3_stereoMode|B3 Stereo Mode|choice|0|4|1|0|2|Stereo;Left/Right;Mid;Side;Mid/Side|1|1|1080184489
+85|b3_link|B3 Link|float|0|100|0|100|50||1|1|479674216
+86|b3_scSource|B3 SC Source|choice|0|1|1|0|0|Main;External|1|1|1656262393
+87|b3_scMode|B3 SC Range Mode|choice|0|2|1|0|1|Own;Band;Custom|0|1|1599307777
+88|b3_scRef|B3 SC Range Band|int|1|16|1|1|8||0|1|1991257717
+89|b3_scLo|B3 SC Low Freq|float|10|30000|0|400|547.7||1|1|479875937
+90|b3_scHi|B3 SC High Freq|float|10|30000|0|1000|547.7||1|1|479875807
+91|b3_scChan|B3 SC Channel|choice|0|4|1|0|2|L/R;Mid;Side;Max;Sum|1|1|1599003056
+92|b3_lookahead|B3 Lookahead|float|0|10|0|0|5||0|1|105193428
+93|b3_adaptRel|B3 Adaptive Rel|float|0|100|0|0|50||1|1|1639622277
+94|b3_freqRel|B3 Freq Rel|float|0|100|0|0|50||1|1|1985415379
+95|b3_transient|B3 Transient|float|0|100|0|0|50||1|1|26314716
+96|b3_character|B3 Character|float|0|100|0|0|50||1|1|537763963
+97|b3_width|B3 Width|float|25|400|0|100|100||1|2|1995148312
+98|b3_dynDir|B3 Direction|choice|0|1|1|0|0|Down;Up|1|2|1191129922
+99|b3_model|B3 Model|choice|0|2|1|0|1|Precision;FET Classic;Opto Leveler|1|3|1986091387
+100|b3_fetRatio|B3 FET Ratio|choice|0|3|1|0|2|4:1;8:1;12:1;20:1|1|3|1019474404
+101|b3_fetAttack|B3 FET Attack|float|20|800|0|250|126.5||1|3|1069778831
+102|b3_fetRelease|B3 FET Release|float|50|1100|0|250|234.5||1|3|569358240
+103|b3_optoMode|B3 Opto Mode|choice|0|1|1|0|0|Compress;Limit|1|3|723685453
+104|b3_modelColour|B3 Model Colour|float|0|100|0|50|50||1|3|1467792167
+105|b4_bypass|B4 Bypass|bool|0|1|1|0|1||1|1|729286069
+106|b4_fLo|B4 Low Freq|float|10|30000|0|1000|547.7||1|1|709126876
+107|b4_fHi|B4 High Freq|float|10|30000|0|2500|547.7||1|1|709126746
+108|b4_thresh|B4 Threshold|float|-80|12|0.1|-18|-34||1|1|1228974345
+109|b4_ratio|B4 Ratio|float|1|100|0|2|6||1|1|730327454
+110|b4_knee|B4 Knee|float|0|24|0|6|12||1|1|508278096
+111|b4_attack|B4 Attack|float|0.01|300|0|10|1.732||1|1|696157973
+112|b4_release|B4 Release|float|5|5000|0|150|158.1||1|1|1872013530
+113|b4_range|B4 Range|float|0|48|0|24|24||1|1|730321616
+114|b4_makeup|B4 Makeup|float|-24|24|0|0|0||1|1|1021897174
+115|b4_mix|B4 Mix|float|0|100|0|100|50||1|1|709134511
+116|b4_detMode|B4 Detector|choice|0|2|1|0|1|Peak;RMS;Blend|1|1|191066409
+117|b4_detBlend|B4 Det Blend|float|0|1|0|0.5|0.5||1|1|1617844619
+118|b4_rmsTime|B4 RMS Time|float|1|300|0|30|17.32||1|1|2107012440
+119|b4_stereoMode|B4 Stereo Mode|choice|0|4|1|0|2|Stereo;Left/Right;Mid;Side;Mid/Side|1|1|1209267208
+120|b4_link|B4 Link|float|0|100|0|100|50||1|1|508303367
+121|b4_scSource|B4 SC Source|choice|0|1|1|0|0|Main;External|1|1|1459748888
+122|b4_scMode|B4 SC Range Mode|choice|0|2|1|0|1|Own;Band;Custom|0|1|1194634464
+123|b4_scRef|B4 SC Range Band|int|1|16|1|1|8||0|1|731277750
+124|b4_scLo|B4 SC Low Freq|float|10|30000|0|1000|547.7||1|1|508505088
+125|b4_scHi|B4 SC High Freq|float|10|30000|0|2500|547.7||1|1|508504958
+126|b4_scChan|B4 SC Channel|choice|0|4|1|0|2|L/R;Mid;Side;Max;Sum|1|1|1194329743
+127|b4_lookahead|B4 Lookahead|float|0|10|0|0|5||0|1|455725717
+128|b4_adaptRel|B4 Adaptive Rel|float|0|100|0|0|50||1|1|1443108772
+129|b4_freqRel|B4 Freq Rel|float|0|100|0|0|50||1|1|177960916
+130|b4_transient|B4 Transient|float|0|100|0|0|50||1|1|376847005
+131|b4_character|B4 Character|float|0|100|0|0|50||1|1|888296252
+132|b4_width|B4 Width|float|25|400|0|100|100||1|2|735168345
+133|b4_dynDir|B4 Direction|choice|0|1|1|0|0|Down;Up|1|2|786456609
+134|b4_model|B4 Model|choice|0|2|1|0|1|Precision;FET Classic;Opto Leveler|1|3|726111420
+135|b4_fetRatio|B4 FET Ratio|choice|0|3|1|0|2|4:1;8:1;12:1;20:1|1|3|822960899
+136|b4_fetAttack|B4 FET Attack|float|20|800|0|250|126.5||1|3|1420311120
+137|b4_fetRelease|B4 FET Release|float|50|1100|0|250|234.5||1|3|698440959
+138|b4_optoMode|B4 Opto Mode|choice|0|1|1|0|0|Compress;Limit|1|3|527171948
+139|b4_modelColour|B4 Model Colour|float|0|100|0|50|50||1|3|1174389160
+140|b5_bypass|B5 Bypass|bool|0|1|1|0|1||1|1|324612756
+141|b5_fLo|B5 Low Freq|float|10|30000|0|2500|547.7||1|1|710050397
+142|b5_fHi|B5 High Freq|float|10|30000|0|5000|547.7||1|1|710050267
+143|b5_thresh|B5 Threshold|float|-80|12|0.1|-18|-34||1|1|824301032
+144|b5_ratio|B5 Ratio|float|1|100|0|2|6||1|1|1617831135
+145|b5_knee|B5 Knee|float|0|24|0|6|12||1|1|536907247
+146|b5_attack|B5 Attack|float|0.01|300|0|10|1.732||1|1|291484660
+147|b5_release|B5 Release|float|5|5000|0|150|158.1||1|1|64559067
+148|b5_range|B5 Range|float|0|48|0|24|24||1|1|1617825297
+149|b5_makeup|B5 Makeup|float|-24|24|0|0|0||1|1|617223861
+150|b5_mix|B5 Mix|float|0|100|0|100|50||1|1|710058032
+151|b5_detMode|B5 Detector|choice|0|2|1|0|1|Peak;RMS;Blend|1|1|531095594
+152|b5_detBlend|B5 Det Blend|float|0|1|0|0.5|0.5||1|1|1421331114
+153|b5_rmsTime|B5 RMS Time|float|1|300|0|30|17.32||1|1|299557977
+154|b5_stereoMode|B5 Stereo Mode|choice|0|4|1|0|2|Stereo;Left/Right;Mid;Side;Mid/Side|1|1|1338349927
+155|b5_link|B5 Link|float|0|100|0|100|50||1|1|536932518
+156|b5_scSource|B5 SC Source|choice|0|1|1|0|0|Main;External|1|1|1263235383
+157|b5_scMode|B5 SC Range Mode|choice|0|2|1|0|1|Own;Band;Custom|0|1|789961151
+158|b5_scRef|B5 SC Range Band|int|1|16|1|1|8||0|1|1618781431
+159|b5_scLo|B5 SC Low Freq|float|10|30000|0|2500|547.7||1|1|537134239
+160|b5_scHi|B5 SC High Freq|float|10|30000|0|5000|547.7||1|1|537134109
+161|b5_scChan|B5 SC Channel|choice|0|4|1|0|2|L/R;Mid;Side;Max;Sum|1|1|789656430
+162|b5_lookahead|B5 Lookahead|float|0|10|0|0|5||0|1|806258006
+163|b5_adaptRel|B5 Adaptive Rel|float|0|100|0|0|50||1|1|1246595267
+164|b5_freqRel|B5 Freq Rel|float|0|100|0|0|50||1|1|517990101
+165|b5_transient|B5 Transient|float|0|100|0|0|50||1|1|727379294
+166|b5_character|B5 Character|float|0|100|0|0|50||1|1|1238828541
+167|b5_width|B5 Width|float|25|400|0|100|100||1|2|1622672026
+168|b5_dynDir|B5 Direction|choice|0|1|1|0|0|Down;Up|1|2|381783296
+169|b5_model|B5 Model|choice|0|2|1|0|1|Precision;FET Classic;Opto Leveler|1|3|1613615101
+170|b5_fetRatio|B5 FET Ratio|choice|0|3|1|0|2|4:1;8:1;12:1;20:1|1|3|626447394
+171|b5_fetAttack|B5 FET Attack|float|20|800|0|250|126.5||1|3|1770843409
+172|b5_fetRelease|B5 FET Release|float|50|1100|0|250|234.5||1|3|827523678
+173|b5_optoMode|B5 Opto Mode|choice|0|1|1|0|0|Compress;Limit|1|3|330658443
+174|b5_modelColour|B5 Model Colour|float|0|100|0|50|50||1|3|880986153
+175|b6_bypass|B6 Bypass|bool|0|1|1|0|1||1|1|2067423091
+176|b6_fLo|B6 Low Freq|float|10|30000|0|5000|547.7||1|1|710973918
+177|b6_fHi|B6 High Freq|float|10|30000|0|8000|547.7||1|1|710973788
+178|b6_thresh|B6 Threshold|float|-80|12|0.1|-18|-34||1|1|419627719
+179|b6_ratio|B6 Ratio|float|1|100|0|2|6||1|1|357851168
+180|b6_knee|B6 Knee|float|0|24|0|6|12||1|1|565536398
+181|b6_attack|B6 Attack|float|0.01|300|0|10|1.732||1|1|2034294995
+182|b6_release|B6 Release|float|5|5000|0|150|158.1||1|1|404588252
+183|b6_range|B6 Range|float|0|48|0|24|24||1|1|357845330
+184|b6_makeup|B6 Makeup|float|-24|24|0|0|0||1|1|212550548
+185|b6_mix|B6 Mix|float|0|100|0|100|50||1|1|710981553
+186|b6_detMode|B6 Detector|choice|0|2|1|0|1|Peak;RMS;Blend|1|1|871124779
+187|b6_detBlend|B6 Det Blend|float|0|1|0|0.5|0.5||1|1|1224817609
+188|b6_rmsTime|B6 RMS Time|float|1|300|0|30|17.32||1|1|639587162
+189|b6_stereoMode|B6 Stereo Mode|choice|0|4|1|0|2|Stereo;Left/Right;Mid;Side;Mid/Side|1|1|1467432646
+190|b6_link|B6 Link|float|0|100|0|100|50||1|1|565561669
+191|b6_scSource|B6 SC Source|choice|0|1|1|0|0|Main;External|1|1|1066721878
+192|b6_scMode|B6 SC Range Mode|choice|0|2|1|0|1|Own;Band;Custom|0|1|385287838
+193|b6_scRef|B6 SC Range Band|int|1|16|1|1|8||0|1|358801464
+194|b6_scLo|B6 SC Low Freq|float|10|30000|0|5000|547.7||1|1|565763390
+195|b6_scHi|B6 SC High Freq|float|10|30000|0|8000|547.7||1|1|565763260
+196|b6_scChan|B6 SC Channel|choice|0|4|1|0|2|L/R;Mid;Side;Max;Sum|1|1|384983117
+197|b6_lookahead|B6 Lookahead|float|0|10|0|0|5||0|1|1156790295
+198|b6_adaptRel|B6 Adaptive Rel|float|0|100|0|0|50||1|1|1050081762
+199|b6_freqRel|B6 Freq Rel|float|0|100|0|0|50||1|1|858019286
+200|b6_transient|B6 Transient|float|0|100|0|0|50||1|1|1077911583
+201|b6_character|B6 Character|float|0|100|0|0|50||1|1|1589360830
+202|b6_width|B6 Width|float|25|400|0|100|100||1|2|362692059
+203|b6_dynDir|B6 Direction|choice|0|1|1|0|0|Down;Up|1|2|2124593631
+204|b6_model|B6 Model|choice|0|2|1|0|1|Precision;FET Classic;Opto Leveler|1|3|353635134
+205|b6_fetRatio|B6 FET Ratio|choice|0|3|1|0|2|4:1;8:1;12:1;20:1|1|3|429933889
+206|b6_fetAttack|B6 FET Attack|float|20|800|0|250|126.5||1|3|2121375698
+207|b6_fetRelease|B6 FET Release|float|50|1100|0|250|234.5||1|3|956606397
+208|b6_optoMode|B6 Opto Mode|choice|0|1|1|0|0|Compress;Limit|1|3|134144938
+209|b6_modelColour|B6 Model Colour|float|0|100|0|50|50||1|3|587583146
+210|b7_bypass|B7 Bypass|bool|0|1|1|0|1||1|1|1662749778
+211|b7_fLo|B7 Low Freq|float|10|30000|0|8000|547.7||1|1|711897439
+212|b7_fHi|B7 High Freq|float|10|30000|0|12000|547.7||1|1|711897309
+213|b7_thresh|B7 Threshold|float|-80|12|0.1|-18|-34||1|1|14954406
+214|b7_ratio|B7 Ratio|float|1|100|0|2|6||1|1|1245354849
+215|b7_knee|B7 Knee|float|0|24|0|6|12||1|1|594165549
+216|b7_attack|B7 Attack|float|0.01|300|0|10|1.732||1|1|1629621682
+217|b7_release|B7 Release|float|5|5000|0|150|158.1||1|1|744617437
+218|b7_range|B7 Range|float|0|48|0|24|24||1|1|1245349011
+219|b7_makeup|B7 Makeup|float|-24|24|0|0|0||1|1|1955360883
+220|b7_mix|B7 Mix|float|0|100|0|100|50||1|1|711905074
+221|b7_detMode|B7 Detector|choice|0|2|1|0|1|Peak;RMS;Blend|1|1|1211153964
+222|b7_detBlend|B7 Det Blend|float|0|1|0|0.5|0.5||1|1|1028304104
+223|b7_rmsTime|B7 RMS Time|float|1|300|0|30|17.32||1|1|979616347
+224|b7_stereoMode|B7 Stereo Mode|choice|0|4|1|0|2|Stereo;Left/Right;Mid;Side;Mid/Side|1|1|1596515365
+225|b7_link|B7 Link|float|0|100|0|100|50||1|1|594190820
+226|b7_scSource|B7 SC Source|choice|0|1|1|0|0|Main;External|1|1|870208373
+227|b7_scMode|B7 SC Range Mode|choice|0|2|1|0|1|Own;Band;Custom|0|1|2128098173
+228|b7_scRef|B7 SC Range Band|int|1|16|1|1|8||0|1|1246305145
+229|b7_scLo|B7 SC Low Freq|float|10|30000|0|8000|547.7||1|1|594392541
+230|b7_scHi|B7 SC High Freq|float|10|30000|0|12000|547.7||1|1|594392411
+231|b7_scChan|B7 SC Channel|choice|0|4|1|0|2|L/R;Mid;Side;Max;Sum|1|1|2127793452
+232|b7_lookahead|B7 Lookahead|float|0|10|0|0|5||0|1|1507322584
+233|b7_adaptRel|B7 Adaptive Rel|float|0|100|0|0|50||1|1|853568257
+234|b7_freqRel|B7 Freq Rel|float|0|100|0|0|50||1|1|1198048471
+235|b7_transient|B7 Transient|float|0|100|0|0|50||1|1|1428443872
+236|b7_character|B7 Character|float|0|100|0|0|50||1|1|1939893119
+237|b7_width|B7 Width|float|25|400|0|100|100||1|2|1250195740
+238|b7_dynDir|B7 Direction|choice|0|1|1|0|0|Down;Up|1|2|1719920318
+239|b7_model|B7 Model|choice|0|2|1|0|1|Precision;FET Classic;Opto Leveler|1|3|1241138815
+240|b7_fetRatio|B7 FET Ratio|choice|0|3|1|0|2|4:1;8:1;12:1;20:1|1|3|233420384
+241|b7_fetAttack|B7 FET Attack|float|20|800|0|250|126.5||1|3|324424339
+242|b7_fetRelease|B7 FET Release|float|50|1100|0|250|234.5||1|3|1085689116
+243|b7_optoMode|B7 Opto Mode|choice|0|1|1|0|0|Compress;Limit|1|3|2085115081
+244|b7_modelColour|B7 Model Colour|float|0|100|0|50|50||1|3|294180139
+245|b8_bypass|B8 Bypass|bool|0|1|1|0|1||1|1|1258076465
+246|b8_fLo|B8 Low Freq|float|10|30000|0|12000|547.7||1|1|712820960
+247|b8_fHi|B8 High Freq|float|10|30000|0|20000|547.7||1|1|712820830
+248|b8_thresh|B8 Threshold|float|-80|12|0.1|-18|-34||1|1|1757764741
+249|b8_ratio|B8 Ratio|float|1|100|0|2|6||1|1|2132858530
+250|b8_knee|B8 Knee|float|0|24|0|6|12||1|1|622794700
+251|b8_attack|B8 Attack|float|0.01|300|0|10|1.732||1|1|1224948369
+252|b8_release|B8 Release|float|5|5000|0|150|158.1||1|1|1084646622
+253|b8_range|B8 Range|float|0|48|0|24|24||1|1|2132852692
+254|b8_makeup|B8 Makeup|float|-24|24|0|0|0||1|1|1550687570
+255|b8_mix|B8 Mix|float|0|100|0|100|50||1|1|712828595
+256|b8_detMode|B8 Detector|choice|0|2|1|0|1|Peak;RMS;Blend|1|1|1551183149
+257|b8_detBlend|B8 Det Blend|float|0|1|0|0.5|0.5||1|1|831790599
+258|b8_rmsTime|B8 RMS Time|float|1|300|0|30|17.32||1|1|1319645532
+259|b8_stereoMode|B8 Stereo Mode|choice|0|4|1|0|2|Stereo;Left/Right;Mid;Side;Mid/Side|1|1|1725598084
+260|b8_link|B8 Link|float|0|100|0|100|50||1|1|622819971
+261|b8_scSource|B8 SC Source|choice|0|1|1|0|0|Main;External|1|1|673694868
+262|b8_scMode|B8 SC Range Mode|choice|0|2|1|0|1|Own;Band;Custom|0|1|1723424860
+263|b8_scRef|B8 SC Range Band|int|1|16|1|1|8||0|1|2133808826
+264|b8_scLo|B8 SC Low Freq|float|10|30000|0|12000|547.7||1|1|623021692
+265|b8_scHi|B8 SC High Freq|float|10|30000|0|20000|547.7||1|1|623021562
+266|b8_scChan|B8 SC Channel|choice|0|4|1|0|2|L/R;Mid;Side;Max;Sum|1|1|1723120139
+267|b8_lookahead|B8 Lookahead|float|0|10|0|0|5||0|1|1857854873
+268|b8_adaptRel|B8 Adaptive Rel|float|0|100|0|0|50||1|1|657054752
+269|b8_freqRel|B8 Freq Rel|float|0|100|0|0|50||1|1|1538077656
+270|b8_transient|B8 Transient|float|0|100|0|0|50||1|1|1778976161
+271|b8_character|B8 Character|float|0|100|0|0|50||1|1|142941760
+272|b8_width|B8 Width|float|25|400|0|100|100||1|2|2137699421
+273|b8_dynDir|B8 Direction|choice|0|1|1|0|0|Down;Up|1|2|1315247005
+274|b8_model|B8 Model|choice|0|2|1|0|1|Precision;FET Classic;Opto Leveler|1|3|2128642496
+275|b8_fetRatio|B8 FET Ratio|choice|0|3|1|0|2|4:1;8:1;12:1;20:1|1|3|36906879
+276|b8_fetAttack|B8 FET Attack|float|20|800|0|250|126.5||1|3|674956628
+277|b8_fetRelease|B8 FET Release|float|50|1100|0|250|234.5||1|3|1214771835
+278|b8_optoMode|B8 Opto Mode|choice|0|1|1|0|0|Compress;Limit|1|3|1888601576
+279|b8_modelColour|B8 Model Colour|float|0|100|0|50|50||1|3|777132
+280|inGain|Input Gain|float|-24|24|0|0|0||1|1|962376260
+281|outGain|Output Gain|float|-24|24|0|0|0||1|1|1040127981
+282|mix|Mix|float|0|100|0|100|50||1|1|108124
+283|quality|Quality|choice|0|1|1|0|0|Zero Latency;Linear Phase|0|1|651215103
+284|lpLength|LP Length|choice|0|2|1|1|1|Short;Medium;Long|0|1|2133590410
+285|oversampling|Oversampling|choice|0|3|1|0|2|Off;2x;4x;8x|0|1|1420097723
+286|constantLatency|Constant Latency|bool|0|1|1|0|1||0|1|1333092538
+287|overlapMode|Overlap Mode|choice|0|2|1|0|1|Stack;Blend;Split|1|1|1732212362
+288|charModel|Character Model|choice|0|1|1|0|0|Clean;Warm FET|1|1|1546067315
+289|charDrive|Character Drive|float|0|100|0|0|50||1|1|1537850324
+290|autoGain|Auto Gain|bool|0|1|1|0|1||1|1|1438330318
+291|clipMode|Clip Mode|choice|0|2|1|0|1|Off;Soft;Hard|1|1|917580051
+292|clipCeiling|Clip Ceiling|float|-6|0|0|-0.3|-3||1|1|1888964429
+293|clipOversampling|Clip Oversampling|choice|0|3|1|0|2|Off;2x;4x;8x|0|1|2142533675
+294|lowLatency|Low Latency|bool|0|1|1|0|1||0|2|46504714
+295|bypass|Bypass|bool|0|1|1|0|1||1|1|773352680

@@ -107,10 +107,10 @@ TEST_CASE ("Parameter manifest matches the golden file", "[ids]")
 TEST_CASE ("Parameter count, uniqueness and id hygiene", "[ids]")
 {
     PluginProcessor p;
-    constexpr int expectedCount = 248;   // 8 bands x 29 + 16 global
+    constexpr int expectedCount = 296;   // 8 bands x 35 + 16 global
     CHECK ((int) p.getParameters().size() == expectedCount);
     CHECK ((int) schema::allParams().size() == expectedCount);
-    CHECK (schema::bandParamsPerSlot() == 29);
+    CHECK (schema::bandParamsPerSlot() == 35);
 
     const std::regex pattern ("^[A-Za-z0-9_]{1,32}$");
     std::set<std::string> ids, lower;
@@ -133,7 +133,10 @@ TEST_CASE ("Parameter count, uniqueness and id hygiene", "[ids]")
         // Schema v1 parameters carry version hint 1; those added in v2 (band Width and Direction, Low Latency) carry 2.
         const auto endsWith = [&id] (const std::string& s) { return id.size() > s.size() && id.compare (id.size() - s.size(), s.size(), s) == 0; };
         const bool addedInV2 = endsWith ("_width") || endsWith ("_dynDir") || id == "lowLatency";
-        CHECK (withId->getVersionHint() == (addedInV2 ? 2 : 1));
+        // Schema v3 (M3-A band models) carry 3.
+        const bool addedInV3 = endsWith ("_model") || endsWith ("_fetRatio") || endsWith ("_fetAttack") || endsWith ("_fetRelease")
+                               || endsWith ("_optoMode") || endsWith ("_modelColour");
+        CHECK (withId->getVersionHint() == (addedInV3 ? 3 : addedInV2 ? 2 : 1));
         CHECK (param->getParameterIndex() == i++);
         CHECK (id == schema::allParams()[(size_t) param->getParameterIndex()].id);
     }

@@ -40,6 +40,9 @@ namespace choice
     const std::vector<std::string> charModel   { "Clean", "Warm FET" };
     const std::vector<std::string> dynDir      { "Down", "Up" };
     const std::vector<std::string> clipMode    { "Off", "Soft", "Hard" };
+    const std::vector<std::string> bandModel   { "Precision", "FET Classic", "Opto Leveler" };
+    const std::vector<std::string> fetRatio    { "4:1", "8:1", "12:1", "20:1" };
+    const std::vector<std::string> optoMode    { "Compress", "Limit" };
 }
 
 namespace
@@ -104,6 +107,14 @@ std::vector<Row> bandRows()
         // ---- schema v2 (appended; versionHint 2) ----
         { band::width,    "Width",        K::Float,  rng::widthMin, rng::widthMax, rng::widthDef,         S::Log,    0,                   "%",   nullptr,           true,  SD::None, 0.0f, kVersionHint2 },
         { band::dynDir,   "Direction",    K::Choice, 0, 0, 0,                                             S::Linear, 0,                   "",    &choice::dynDir,   true,  SD::None, 0.0f, kVersionHint2 },
+        // ---- schema v3 (appended; versionHint 3). Missing in older states: the defaults load,
+        // and the default model is Precision, so an old session sounds exactly as it did. ----
+        { band::model,    "Model",        K::Choice, 0, 0, 0,                                             S::Linear, 0,                   "",    &choice::bandModel, true, SD::None, 0.0f, kVersionHint3 },
+        { band::fetRatio, "FET Ratio",    K::Choice, 0, 0, 0,                                             S::Linear, 0,                   "",    &choice::fetRatio, true,  SD::None, 0.0f, kVersionHint3 },
+        { band::fetAttack,"FET Attack",   K::Float,  20.0f, 800.0f, 250.0f,                               S::Log,    0,                   "us",  nullptr,           true,  SD::None, 0.0f, kVersionHint3 },
+        { band::fetRelease,"FET Release", K::Float,  50.0f, 1100.0f, 250.0f,                              S::Log,    0,                   "ms",  nullptr,           true,  SD::None, 0.0f, kVersionHint3 },
+        { band::optoMode, "Opto Mode",    K::Choice, 0, 0, 0,                                             S::Linear, 0,                   "",    &choice::optoMode, true,  SD::None, 0.0f, kVersionHint3 },
+        { band::modelColour,"Model Colour",K::Float, rng::percentMin, rng::percentMax, 50.0f,             S::Linear, 0,                   "%",   nullptr,           true,  SD::None, 0.0f, kVersionHint3 },
     };
 }
 

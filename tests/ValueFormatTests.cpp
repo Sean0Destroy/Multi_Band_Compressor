@@ -26,6 +26,9 @@ TEST_CASE ("Value text: units and precision", "[ui][format]")
     CHECK (fmt::toText (fmt::Unit::Ratio, 100.0) == "inf:1");
     CHECK (fmt::toText (fmt::Unit::Percent, 100.0) == "100 %");
     CHECK (fmt::toText (fmt::Unit::Fraction, 0.5) == "50 %");
+    CHECK (fmt::toText (fmt::Unit::Us, 250.0) == juce::String::fromUTF8 ("250 \xc2\xb5s"));
+    CHECK_THAT (fmt::fromText (fmt::Unit::Us, "0.3 ms", 0.0), Catch::Matchers::WithinRel (300.0, 1e-9));
+    CHECK_THAT (fmt::fromText (fmt::Unit::Us, "120", 0.0), Catch::Matchers::WithinRel (120.0, 1e-9));
 
     // Values that are not round numbers are rounded to the shown precision (no "430.772 Hz").
     CHECK (fmt::toText (fmt::Unit::Hz, 430.772) == "431 Hz");
