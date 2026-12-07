@@ -121,7 +121,9 @@ const std::vector<const char*> kInspectorSuffixes { schema::band::fLo, schema::b
                                                     schema::band::scSource, schema::band::scMode, schema::band::scRef,
                                                     schema::band::scLo, schema::band::scHi, schema::band::scChan,
                                                     schema::band::lookahead, schema::band::adaptRel, schema::band::freqRel, schema::band::transient, schema::band::adaptRel,
-                                                    schema::band::freqRel, schema::band::transient };
+                                                    schema::band::freqRel, schema::band::transient,
+                                                    schema::band::model, schema::band::fetRatio, schema::band::fetAttack,
+                                                    schema::band::fetRelease, schema::band::optoMode, schema::band::modelColour };
 const std::vector<const char*> kGlobalIds { schema::global::bypass, schema::global::inGain,
                                             schema::global::mix, schema::global::outGain,
                                             schema::global::autoGain, schema::global::clipMode,
