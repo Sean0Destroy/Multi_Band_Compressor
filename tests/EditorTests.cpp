@@ -576,6 +576,7 @@ TEST_CASE ("Editor: every control is labelled for the parameter it changes", "[u
     CHECK (control<juce::Button> (ed, schema::global::bypass).getTitle() == "Plugin Bypass");
 
     // The visible caption next to a knob says the same thing as its parameter name.
+    ed.selectSlot (1);                                   // band 1's dynamics are in the inspector
     for (auto* suffix : { schema::band::thresh, schema::band::ratio, schema::band::attack, schema::band::release })
     {
         auto& slider = control<juce::Slider> (ed, id (1, suffix));
@@ -593,9 +594,9 @@ TEST_CASE ("Editor: every control is labelled for the parameter it changes", "[u
     std::vector<juce::Label*> valueBoxes;
     collect (thresh, valueBoxes);
     REQUIRE (valueBoxes.size() == 1u);
-    // The strip's knob values are DM Mono at 10 px.
-    CHECK (valueBoxes[0]->getFont().getTypefaceName() == ui::theme::valueFont (10.0f).getTypefaceName());
-    CHECK_THAT ((double) valueBoxes[0]->getFont().getHeight(), WithinAbs ((double) ui::theme::valueFont (10.0f).getHeight(), 0.01));
+    // The inspector's large knob values are DM Mono at 13 px.
+    CHECK (valueBoxes[0]->getFont().getTypefaceName() == ui::theme::valueFont (13.0f).getTypefaceName());
+    CHECK_THAT ((double) valueBoxes[0]->getFont().getHeight(), WithinAbs ((double) ui::theme::valueFont (13.0f).getHeight(), 0.01));
     CHECK (valueBoxes[0]->findColour (juce::Label::outlineColourId).isTransparent());
 
     // Unreadable typed text keeps the current value instead of jumping to zero.
@@ -633,8 +634,8 @@ TEST_CASE ("Editor: selection by mouse and keyboard button; removing another ban
         column.mouseDown (e);
     };
 
-    // A click on a knob of another column selects that band ...
-    mouseDownOn (ed.getColumn (3), control<juce::Slider> (ed, id (3, schema::band::ratio)));
+    // A click on a control of another card selects that band ...
+    mouseDownOn (ed.getColumn (3), control<juce::Button> (ed, id (3, schema::band::bypass)));
     CHECK (ed.getSelectedSlot() == 3);
     mouseDownOn (ed.getColumn (1), ed.getColumn (1));
     CHECK (ed.getSelectedSlot() == 1);
@@ -705,11 +706,11 @@ TEST_CASE ("Editor meters: both channels, nothing stale after hide / show or whe
     CHECK (r.proc.getGainReductionMeter().getGainReductionDb (1, 0) == 0.0f);
     CHECK (ed.getColumn (1).getGrBar().getCurrentDb() < -3.0f);
 
-    // Bypass dims the column's controls.
-    CHECK (control<juce::Slider> (ed, id (1, schema::band::thresh)).getParentComponent()->getAlpha() == 1.0f);
+    // Bypass dims the card's gain-reduction ladder.
+    CHECK (ed.getColumn (1).getGrBar().getAlpha() == 1.0f);
     setPlain (r.proc, id (1, schema::band::bypass), 1.0f);
     ed.refreshFromProcessor();
-    CHECK (control<juce::Slider> (ed, id (1, schema::band::thresh)).getParentComponent()->getAlpha() < 0.6f);
+    CHECK (ed.getColumn (1).getGrBar().getAlpha() < 0.6f);
     setPlain (r.proc, id (1, schema::band::bypass), 0.0f);
 
     // Remove while compressing, keep playing, undo: the old reduction must not reappear.
@@ -803,6 +804,7 @@ TEST_CASE ("Editor follows a state reload while open", "[ui][editor]")
     CHECK (ed.getSelectedSlot() == 1);                          // slot 2 no longer exists
     CHECK_FALSE (r.proc.getBandSlots().canUndo());              // history cleared by the load
     CHECK (control<juce::Button> (ed, id (1, schema::band::bypass)).getToggleState());
+    ed.selectSlot (3);                                           // the inspector shows the selected band
     CHECK_THAT (control<juce::Slider> (ed, id (3, schema::band::thresh)).getValue(), WithinAbs (-33.0, 1e-4));
 
     ed.selectSlot (3);
@@ -1233,9 +1235,8 @@ TEST_CASE ("Editor console: sidechain routing lives in the inspector's Detector 
     REQUIRE (r.editor != nullptr);
     auto& ed = *r.editor;
 
-    // The console has no separate routing or dynamics views.
-    for (auto* gone : { "action_viewSpectrum", "action_viewDynamics", "action_viewRouting" })
-        CHECK (findById (ed, gone) == nullptr);
+    // The Sidechain view only shows the routing; it is edited in the Detector tab.
+    CHECK (findById (ed, "action_viewRouting") == nullptr);
 
     for (int i = 0; i < 2; ++i) r.proc.getBandSlots().createBand();
     ed.refreshFromProcessor();
@@ -1788,6 +1789,40 @@ TEST_CASE ("Editor sidechain view: sources, detector ranges, channels, warnings 
     // Clicking a band selects it and opens the inspector's Detector tab.
     ed.selectSlot (1);
     ed.getInspector().setTab (ui::BandInspector::Tab::Band);
+    for (int i = 0; i < (int) view.getRoutes().size(); ++i)
+        CHECK (view.slotAt (view.rowBounds (i).getCentre()) == view.getRoutes()[(size_t) i].slot);
+    CHECK (view.slotAt (view.mainNodeBounds().getCentre()) == 0);
+    REQUIRE (view.onSelect != nullptr);
+    view.onSelect (3);
+    CHECK (ed.getSelectedSlot() == 3);
+    CHECK (view.getSelectedSlot() == 3);
+    CHECK (ed.getInspector().getTab() == ui::BandInspector::Tab::Detector);
+
+    // Removing a band takes its row away.
+    r.proc.getBandSlots().deleteBand (3);
+    ed.refreshFromProcessor();
+    CHECK (view.getRoutes().size() == 2);
+    CHECK (view.getSelectedSlot() != 3);
+
+    // Eight bands at the smallest window: rows stay inside the view, do not overlap and leave room
+    // for the source nodes and labels.
+    while (r.proc.getBandSlots().createBand() != 0) {}
+    ed.setSize (ui::PluginEditor::minWidth, ui::PluginEditor::minHeight);
+    ed.refreshFromProcessor();
+    REQUIRE (view.getRoutes().size() == (size_t) schema::kActiveSlots);
+    const auto local = view.getLocalBounds().toFloat();
+    for (int i = 0; i < schema::kActiveSlots; ++i)
+    {
+        INFO ("row " << i);
+        CHECK (local.contains (view.rowBounds (i)));
+        CHECK (view.rowBounds (i).getHeight() >= 12.0f);
+        CHECK (view.labelBounds (i).getX() >= view.mainNodeBounds().getRight() + 40.0f);
+        if (i > 0) CHECK_FALSE (view.rowBounds (i).intersects (view.rowBounds (i - 1).reduced (0.0f, 0.5f)));
+    }
+    CHECK (local.contains (view.mainNodeBounds()));
+    CHECK (local.contains (view.sidechainNodeBounds()));
+    CHECK_FALSE (view.mainNodeBounds().intersects (view.sidechainNodeBounds()));
+}
 
 TEST_CASE ("Editor display tabs: one view at a time, never saved, each fed by real data", "[ui][editor][views]")
 {
@@ -2094,6 +2129,25 @@ TEST_CASE ("Editor screenshots", "[.screenshot]")
         r.editor->selectSlot (2);
         r.editor->refreshFromProcessor();
         save (*r.editor, "approved_default");
+
+        // The one-second peak read-out: a deterministic clock, a hover near the 235 Hz tone.
+        {
+            auto& v = r.editor->getSpectrum();
+            double nowMs = 10000.0;
+            v.setClockForTesting ([&nowMs] { return nowMs; });
+            v.hoverAt ({ v.xForFrequency (235.0), v.plotBounds().getY() + v.plotBounds().getHeight() * 0.6f });
+            nowMs += 999.0;
+            v.updatePeakHover();
+            CHECK_FALSE (v.isPeakCalloutVisible());
+            nowMs += 1.0;
+            v.updatePeakHover();
+            CHECK (v.isPeakCalloutVisible());
+            v.repaint();
+            save (*r.editor, "approved_hover_visible");
+            save (v, "approved_hover_visible_spectrum_only");
+            v.hoverExit();
+            v.setClockForTesting ({});
+        }
 
         r.editor->setView (ui::PluginEditor::View::Dynamics);
         r.editor->refreshFromProcessor();

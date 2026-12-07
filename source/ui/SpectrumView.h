@@ -104,9 +104,11 @@ public:
     juce::Rectangle<float> getPeakCalloutBounds() const noexcept { return peakHover.isVisible() ? calloutBounds : juce::Rectangle<float>(); }
     /** Tests only: the output analyzer, to feed known signals without the audio FIFO. */
     analysis::SpectrumAnalyzer& outputAnalyzerForTesting() noexcept { return analyzerOut; }
-    /** A pointer inside a band's frequency range is a band hit (band editing has priority) and
-        never starts a peak dwell. Set false to allow peaks under a band's body. */
-    static constexpr bool bandBodyBlocksPeakHover = true;
+    /** Band editing has priority: a pointer on a band's handles (dot, Range arrow, edges) never
+        starts a peak dwell. Inside a band's body (its frequency range, away from the handles) peaks
+        are read as anywhere else, as reference 02 shows (a peak inside the selected band); the
+        call-out is painted only, so a drag of the body still works as before. */
+    static constexpr bool bandBodyBlocksPeakHover = false;
 
     void paint (juce::Graphics&) override;
     void mouseMove (const juce::MouseEvent&) override;

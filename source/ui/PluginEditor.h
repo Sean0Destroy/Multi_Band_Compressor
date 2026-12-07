@@ -115,7 +115,7 @@ public:
     static constexpr int masterClipHeight = 2 * masterPad + masterRow + masterGap + ClipView::preferredHeight + masterGap + ParamKnob::heightFor (40);
     static constexpr int masterSectionsHeight = masterTrioHeight + masterOverlapHeight + masterColourHeight + masterClipHeight;
     static constexpr int masterMinHeight = MeterRail::minHeight + masterSectionsHeight + 2;
-    static constexpr int leftMinHeight = theme::displayTabHeight + theme::displayMinHeight + theme::rowGap * 2 + stripRowHeight + bottomRowHeight;
+    static constexpr int leftMinHeight = theme::displayTabHeight + theme::displayMinHeight + 4 + theme::rowGap * 2 + stripRowHeight + bottomRowHeight;
     static constexpr int chromeHeight = theme::headerHeight + theme::bodyPadTop + theme::bodyPadBottom;
     static constexpr int defaultWidth = 1360,
                          defaultHeight = chromeHeight + theme::displayHeight + theme::rowGap * 2 + stripRowHeight + bottomRowHeight;

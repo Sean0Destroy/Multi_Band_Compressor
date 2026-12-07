@@ -407,3 +407,88 @@ TEST_CASE ("Spectrum hover: rendering is clean and allocation-free of components
             if (stream.openedOk()) { stream.setPosition (0); stream.truncate(); png.writeImageToStream (img, stream); }
         }
 }
+
+TEST_CASE ("Spectrum hover: a peak inside a band's body is read; its handles still block", "[ui][spectrum][hover]")
+{
+    HoverRig r;
+    auto& v = r.view();
+    r.proc.getBandSlots().createBand();      // 20-120 Hz
+    r.proc.getBandSlots().createBand();      // 120-400 Hz
+    r.editor->refreshFromProcessor();
+    r.editor->selectSlot (2);
+    r.feed ({ { 300.0, 0.5 } });
+
+    // Inside band 2's range, away from its dot, arrow and edges: a body hit, which does not block.
+    juce::Point<float> p;
+    bool found = false;
+    for (float dy = -80.0f; dy <= 80.0f && ! found; dy += 4.0f)
+    {
+        p = r.at (300.0, dy);
+        const auto hit = v.hitTestAt (p);
+        found = hit.slot == 2 && hit.part == ui::SpectrumView::Part::Body;
+    }
+    REQUIRE (found);
+    v.hoverAt (p);
+    r.nowMs += 999.0;
+    v.updatePeakHover();
+    CHECK_FALSE (v.isPeakCalloutVisible());
+    r.nowMs += 1.0;
+    v.updatePeakHover();
+    REQUIRE (v.isPeakCalloutVisible());
+    CHECK_THAT (v.getPeakCalloutHz(), WithinRel (300.0, 0.03));
+
+    // Moving onto the band's dot (a handle) hides it again.
+    v.hoverAt (v.dotPosition (2));
+    CHECK_FALSE (v.isPeakCalloutVisible());
+}
+
+TEST_CASE ("Spectrum hover: the editor resets it on tab change, resize, scale change and reopening", "[ui][spectrum][hover][editor]")
+{
+    HoverRig r;
+    auto& v = r.view();
+    const auto reveal = [&]
+    {
+        r.feed ({ { 1000.0, 0.5 } });
+        v.hoverAt (r.at (1000.0));
+        r.nowMs += 1000.0;
+        v.updatePeakHover();
+        REQUIRE (v.isPeakCalloutVisible());
+    };
+
+    SECTION ("view tab change, and a fresh second when the spectrum returns")
+    {
+        reveal();
+        r.editor->setView (ui::PluginEditor::View::Dynamics);
+        CHECK_FALSE (v.isPeakCalloutVisible());
+        r.editor->setView (ui::PluginEditor::View::Spectrum);
+        r.feed ({ { 1000.0, 0.5 } });
+        v.hoverAt (r.at (1000.0));
+        r.nowMs += 999.0;
+        v.updatePeakHover();
+        CHECK_FALSE (v.isPeakCalloutVisible());
+        r.nowMs += 1.0;
+        v.updatePeakHover();
+        CHECK (v.isPeakCalloutVisible());
+    }
+    SECTION ("window resize")
+    {
+        reveal();
+        r.editor->setSize (r.editor->getWidth() + 40, r.editor->getHeight());
+        CHECK_FALSE (v.isPeakCalloutVisible());
+    }
+    SECTION ("scale change")
+    {
+        reveal();
+        r.editor->setUiScalePercent (125);
+        CHECK_FALSE (v.isPeakCalloutVisible());
+    }
+    SECTION ("a reopened editor starts hidden")
+    {
+        reveal();
+        r.holder.reset();
+        r.holder.reset (r.proc.createEditorAndMakeActive());
+        r.editor = dynamic_cast<ui::PluginEditor*> (r.holder.get());
+        REQUIRE (r.editor != nullptr);
+        CHECK_FALSE (r.editor->getSpectrum().isPeakCalloutVisible());
+    }
+}

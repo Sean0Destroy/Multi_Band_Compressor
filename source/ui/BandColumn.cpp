@@ -184,19 +184,21 @@ void BandColumn::resized()
     auto inner = r.reduced (10, 0);
     inner.removeFromBottom (8);
 
-    // GR ladder, then the model pill on the left and Byp / x on the right of the last row.
+    // GR ladder under the header.
     auto grRow = inner.removeFromTop (14);
     grLegendBounds = grRow.removeFromLeft (20);
     grRow.removeFromLeft (4);
     grBar.setBounds (grRow.withSizeKeepingCentre (grRow.getWidth(), 6));
 
+    // Model pill on its own row (full width), Byp / x on the last row, right-aligned.
     auto foot = inner.removeFromBottom (24);
     const int removeW = 24, bypassW = 34;
     remove.setBounds (foot.removeFromRight (removeW));
     foot.removeFromRight (3);
     bypass.setBounds (foot.removeFromRight (bypassW));
-    foot.removeFromRight (6);
-    modelBounds = foot.getWidth() >= 36 ? foot.withSizeKeepingCentre (foot.getWidth(), 22) : juce::Rectangle<int>();
+    inner.removeFromBottom (6);
+    auto modelRow = inner.removeFromBottom (22);
+    modelBounds = modelRow.getWidth() >= 36 && modelRow.getY() >= grRow.getBottom() ? modelRow : juce::Rectangle<int>();
 }
 
 // =============================================================================================

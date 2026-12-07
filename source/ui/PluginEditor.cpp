@@ -834,11 +834,11 @@ void PluginEditor::layoutContent()
         statusLabel.setBounds (tabStrip);
         statusLabel.toFront (false);
 
-        const auto view = left.reduced (4, 0).withTrimmedBottom (4);
-        if (view != spectrum.getBounds()) spectrum.resetPeakHover();
-        spectrum.setBounds (view);
-        dynamics.setBounds (view);
-        routing.setBounds (view);
+        const auto viewArea = left.reduced (4, 0).withTrimmedBottom (4);
+        if (viewArea != spectrum.getBounds()) spectrum.resetPeakHover();
+        spectrum.setBounds (viewArea);
+        dynamics.setBounds (viewArea);
+        routing.setBounds (viewArea);
     }
 
     {
