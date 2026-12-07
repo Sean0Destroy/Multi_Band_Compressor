@@ -2,6 +2,7 @@
 
 #include <cstdint>
 
+#include "AnalogModels.h"
 #include "BandDetector.h"
 #include "EdgeSmoother.h"
 #include "GainComputer.h"
@@ -98,6 +99,22 @@ public:
     /** True if those two lanes are mid and side (to be decoded to left / right). */
     bool listenIsMidSide() const noexcept { return listenMidSide; }
 
+    // ---- Band models (M3-A) -------------------------------------------------------------------
+    /** Model whose dynamics ran in the last chunk. */
+    BandModel model (int band) const noexcept { return bands[band].model; }
+    /** True if the band's model colour may be non-zero in the last chunk (or was within the
+        neutral hold): the engine then runs the colour with modelColourCurve() and modelDrive(). */
+    bool modelColourActive (int band) const noexcept { return bands[band].colourActive; }
+    /** The model whose colour curve is in effect (changed only after the drive was 0 for the hold). */
+    BandModel modelColourCurve (int band) const noexcept { return bands[band].colourModel; }
+    /** Colour drive per lane and sample of the last chunk (amount x activity x band mix x depth). */
+    float* mutableModelDrive (int band, int lane) noexcept { return driveBuffer[band][lane]; }
+    const float* modelDrive (int band, int lane) const noexcept { return driveBuffer[band][lane]; }
+    /** Reduction (dB) the band's model reached on `lane` at the end of the last chunk. */
+    double modelReductionDb (int band, int lane) const noexcept;
+    /** Test hook: negative-control switches for every model core (never used by the plugin). */
+    void setModelDiagnostics (const ModelDiagnostics&) noexcept;
+
     /** True if the band's lanes are mid/side (stereo input and a Mid, Side or Mid/Side mode). */
     bool isMidSide (int band) const noexcept               { return bands[band].midSide; }
     int numSegments() const noexcept                       { return segmentCount; }
@@ -167,7 +184,21 @@ private:
         float coeffLo = -1.0f, coeffHi = -1.0f;    // clamped log2 band edges on the grid
         float detLo = -1.0f, detHi = -1.0f;        // clamped log2 detector edges hp/lp were made from
         float attackMs = -1.0f, releaseMs = -1.0f, rmsMs = -1.0f;
+
+        // Band model (M3-A). Precision runs the stages above; the others run their own core per lane.
+        BandModel model = BandModel::Precision;           // in effect
+        FetCore fet[kMaxChannels];
+        OptoCore opto[kMaxChannels];
+        LinearRamp colour;                                 // model colour amount 0..1 (20 ms)
+        BandModel colourModel = BandModel::Precision;     // curve in effect
+        int colourZeroRun = 0;                             // samples with the colour amount exactly 0 (capped)
+        bool colourActive = false;
     };
+
+    void switchModel (Band&, BandModel to) noexcept;
+    void runModelChunk (Band&, int bi, const float* const* det, int nCh, int n, std::uint64_t pos,
+                        float link, float unlink, bool listening, float* lowest) noexcept;
+    void runModelColour (Band&, int bi, int nCh, int n) noexcept;
 
     void updateCoefficients (Band&, bool force) noexcept;
     void updateActivityTarget (Band&) noexcept;
@@ -191,6 +222,9 @@ private:
     float sourceBuffer[kChunk] {};
     float detA[kChunk] {}, detB[kChunk] {};
     float listenBuffer[kMaxChannels][kChunk] {};
+    float driveBuffer[kMaxBands][kMaxChannels][kChunk] {};
+    float amountBuffer[kMaxChannels][kChunk] {};
+    float colourBuffer[kChunk] {};
     int listenBand = -1;
     bool listenMidSide = false;
     float minGrGain[kMaxBands][kMaxChannels] {};

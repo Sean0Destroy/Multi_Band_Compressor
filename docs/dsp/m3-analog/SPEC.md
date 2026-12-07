@@ -1,0 +1,323 @@
+# M3-A: FET Classic and Opto Leveler band models — signal-flow contract
+
+Status: frozen for the M3-A candidate (A1 gate, Dec 7 2026) after a same-family (Claude) review
+whose 3 blockers and 9 should-fix findings are folded in below (REVIEW.md lists them). Changes after
+this point are recorded in EVIDENCE.md with the reason; failed gates are never loosened retroactively.
+
+Baseline: `main` 478c7fa. Branch: `feature/m3a-analog-models`.
+
+## 0. Scope and claims
+
+| Item | M3-A |
+|---|---|
+| Precision (existing compressor) | unchanged; bit-identical when no band selects another model |
+| FET Classic | new, per band. Behavioural reference: the 1176LN Rev E as documented by UA and the hardware manual |
+| Opto Leveler | new, per band. Behavioural reference: the LA-2A (Silver) as documented by UA and the hardware manual |
+| Claims | independent DSP. No claim of UA or hardware equivalence. Reference matching NOT MEASURED |
+| Not in M3-A | All Buttons, other revisions, VCA Glue, hybrid serial/parallel, cooperative gain control, mod matrix, spectral preservation, R37 HF emphasis |
+
+Documented reference facts used (source: UA 1176 and LA-2A manuals, 1176LN hardware manual):
+
+- 1176: feedback design, sidechain taken after the gain element and before the Output control, so
+  Output does not change compression. Input sets threshold and drive. Ratios 4, 8, 12, 20; higher
+  ratios raise the threshold and harden the knee. Attack 20–800 µs, release 50 ms–1.1 s. Rev E:
+  program-dependent release. THD < 0.5 %.
+- LA-2A: feedback design (EL panel + CdS cell in the lower leg of a divider). Attack fast (about
+  10 ms is commonly cited; not verified from a primary document). Release about 60 ms to 50 %, then
+  0.5–5 s to full recovery, slower after long or deep reduction. Compress about 3:1, Limit much
+  higher. Peak Reduction sets the threshold, Gain is after compression. THD < 0.35 %.
+
+Everything below that is not in that list is our own design choice or approximation and is labelled
+so. Numbers marked *tunable* are first guesses that listening may change; changing them is not a
+spec change as long as the acceptance tests below still pass.
+
+## 1. Where a band model sits
+
+```
+input ─ inGain ─┬─────────────────────────────── (dry, delayed) ──────────────┐
+                │                                                              │
+                ├─ DynamicsCore, per band b, per lane c (L/R or M/S):           │
+                │    detector filter (HP fLo · LP fHi, or Band/Custom range)    │
+                │      d = band-limited detector signal (main input)            │
+                │    Precision: GainComputer → link → GrSmoother → adaptive     │
+                │    FET / Opto: model core (local feedback, see §2)            │
+                │      → GR amount (dB ≥ 0) and model-colour drive              │
+                │    gEff = 1 + act·mix·(gComp·makeup − 1)                      │
+                │                                                              │
+                ├─ lookahead: audio delayed by max lookahead, gains (and        │
+                │  model-colour drive) delayed by the rest                      │
+                ├─ band filters (A-prime cascade or A3):                         │
+                │    Overlap Blend correction of gEff (after GR metering)        │
+                │    per region: bp = unity-peak band-pass of the cascade signal │
+                │      x += (gEff − 1)·bp                                        │
+                │      x += r_model(u) + r_char(u + r_model),  u = gEff·bp       │
+                ├─ global Character (oversampled Colour stage) ─ global mix ─ autoGain ─ outGain ─ clipper
+```
+
+- What reaches a band model: only the detector signal d of that band and lane (and the band's own
+  settings). The model returns a gain-reduction amount per sample and a colour drive per sample.
+  It never sees or produces an isolated band audio stream.
+- How the result rejoins the signal: exactly like Precision, as gEff applied to the band's region in
+  the cascade (`x += (gEff − 1)·bp`). Region order in the cascade is slot order. Overlapping
+  regions interact as they already do for Precision (Stack: product of region gains; Blend:
+  correction after metering). No new reconstruction scheme in M3-A.
+
+## 2. Local feedback approximation (both models)
+
+The hardware detects the output of its gain element. Here the band's actual output component
+`gEff·bp` only exists inside the engine's filter loop, after the gains were computed for the chunk.
+Moving gain computation into the filter loop would change the processing interface of both
+engines and the lookahead/Blend contract. M3-A instead closes the loop locally on the detector
+signal:
+
+```
+l_c   = (1 − link)·|d_c| + link·max(|d_0|, |d_1|)        stereo link on linear levels (Stereo mode
+                                                          only; Max detector: link = 1; L/R, M/S: 0)
+xL_c  = 20·log10(max(l_c, 1e-9))                         level the model sees (dBFS)
+y_c   = xL_c − G_c                                       output-referred level the model observes
+G_c   = model state (dB of reduction ≥ 0), solved per sample with y_c inside the solve
+```
+
+So the detector observes the band-limited signal after the model's own gain reduction, before
+makeup, band mix, activity, Width and Blend. Makeup ("Output"/"Gain") is outside the loop, as in
+the references. Blend correction, the A-prime cascade interaction and Width are outside the loop:
+they change what is heard, not what the model measured. This is a documented approximation: with
+overlapping regions or Blend, the true band output differs from `gEff·d`; the integration tests in
+§8 measure the resulting transfer and recovery under overlap rather than assuming them.
+
+Detector filter states and edge smoothing are shared with Precision (same code), so a model
+switch never resets them.
+
+## 3. FET Classic core
+
+Per lane state: `G` (dB ≥ 0), sustain follower `s` ∈ [0, 1].
+
+Static law (feedback): target `t(G) = k·K(y − T_R)` with `y = xL − G`, `k = R − 1`,
+`K` the Giannoulis soft knee of width `W_R` (`0` below, `(z + W/2)²/(2W)` inside, `z` above).
+Steady state above the knee: `G = k/(1+k)·(x − T_R)`, output slope `1/R`. Because the knee is
+applied to the output-referred level, in input terms it spans `T_R − W/2` to `T_R + R·W/2` (about
+15 dB at 4:1, 31.5 dB at 20:1): higher ratios sharpen the onset (curvature k/W) rather than narrow
+the knee.
+
+| Ratio R | k | threshold offset T_R − T *(tunable)* | knee W_R *(tunable)* |
+|---|---|---|---|
+| 4:1 | 3 | 0 dB | 6 dB |
+| 8:1 | 7 | +1 dB | 5 dB |
+| 12:1 | 11 | +2 dB | 4 dB |
+| 20:1 | 19 | +3 dB | 3 dB |
+
+`T` is the band Threshold. Range limits `G ≤ range`.
+
+Attack (when `t(G) > G`): implicit (zero-delay) solve of
+`G_n = G + α·(t(G_n) − G)`, `α = 1 − exp(−1/(τ_a·fs))`, `τ_a` = Attack knob. Closed forms per knee
+region (linear above; inside, the stable root `u = 2c/(1 + √(1 + 4ac))` of `a u² + u − c = 0` with
+`u = q − G_n + W/2`, `a = αk/(2W)`, `c = q + W/2 − (1 − α)G`), the region found by checking the
+candidate. `F(G_n) = G_n − (1 − α)G − αk·K(q − G_n)` is strictly increasing, so the root is unique
+and no overshoot occurs. The knob is the open-loop time constant (the hardware's RC); the closed-loop attack is
+faster at higher ratios, a structural consequence of feedback, measured in §8, not claimed.
+
+Release (when `t(G) ≤ G`): in the divider domain `v = 10^(G/20) − 1` (gain `1/(1+v)`):
+`v_n = v* + ρ(v − v*)`, `v*` from `t(G)`, `ρ = exp(−1/(τ_v·fs))`,
+`1 − ρ = (1 − ρ₀)/(1 + 1.5·s)`, `ρ₀ = exp(−1.404/(Release·fs))`. Convention: with `s = 0` the knob
+is the time for a 10 dB reduction to recover to 3.7 dB (37 % in dB; 1.404 = ln(v(10 dB)/v(3.7 dB))).
+The explicit step is stable: the loop condition `(1 − ρ)(1 + k) < 2` holds with a wide margin
+(`1 − ρ ≤ 5.9e−4` at 44.1 kHz and 50 ms).
+
+Program-dependent release *(our approximation of the Rev E behaviour, tunable)*: `s` rises toward 1
+with 0.5 s while the signal holds the reduction (`G > 1 dB` and `t(G) ≥ G − 1 dB`) and falls toward
+0 with 2 s otherwise (including during the release), so sustained reduction releases up to 2.5x
+slower than a single hit. A test-only switch pins `s = 0` to check the knob convention.
+
+Neutral: `v < 1e-7` flushes to `G = 0` exactly, so the band gain becomes exactly 1. At rest
+(`G = 0`) and below the knee start the core does no work (no log).
+
+Rejected: an explicit (one-sample-delayed) feedback loop. At 20 µs and k = 19 it is unstable
+(`α(1 + k) > 2`), and stabilising it by slowing the loop would erase the fast response.
+
+## 4. Opto Leveler core
+
+Per lane state: fast reduction `G_f` (dB), slow cell charge `v_s` (divider domain), memory `m` ∈ [0, 1].
+
+| Mode | R | k | knee W |
+|---|---|---|---|
+| Compress | 3 | 2 | 10 dB *(tunable)* |
+| Limit | 20 | 19 | 6 dB *(tunable)* |
+
+Threshold T = band Threshold (plays the role of Peak Reduction: lower = more reduction).
+Gain = band Makeup.
+
+- Fast component (EL panel + fast part of the cell): implicit attack as §3 with `τ_a` = 10 ms
+  *(tunable)*; release in the divider domain with `τ_f` = 86.6 ms (50 % of `v_f` in 60 ms).
+- Slow component (cell memory): `v_s` charges toward `v_f` with 0.6 s while `v_f > v_s`, decays
+  toward `v_f` with `τ_rs = 0.35 s·(1 + 6m)·(1 + 0.5·min(1, v_s / 2.162))` *(tunable)*.
+- Exposure memory: `m` follows `e = min(1, G/10 dB)`, rising with 4 s and falling with 40 s.
+- Release target of the fast part uses the same feedback level as the attack; range clamps `G_f`
+  and `G`; when `v_f` and `v_s` are both below 1e-7 the lane flushes to exactly neutral (memory
+  keeps decaying until below 1e-6, then 0).
+- Applied: `v = max(v_f, β·v_s)`, `β = 0.4` *(tunable)*, `G = 20·log10(1 + v)`.
+  The feedback level for the fast solve uses `max(G_f, G_s)`, `G_s = 20·log10(1 + β v_s)`: when the
+  slow part dominates, the fast part sees a constant target (closed form `G_n = (1 − α)G_f + α t`).
+- Priming (model switch): `G_f = G`, `v_s = 0`, `m = 0`.
+
+Resulting behaviour (prediction, to be measured): a short hit releases mostly with the fast part
+(about 60 ms to half); a sustained passage leaves `v_s` charged and recovers its last part over
+seconds; repeated hits accumulate `m` and lengthen the tail further.
+
+State lifecycle: reset to zero on prepare/reset, band start and fault recovery. Not saved in the
+session (a project reload starts from rest; documented). Not reset per block, on seeks inside a
+running transport, by band bypass or host bypass (states keep running; only the applied gain fades).
+Offline renders start from rest because the host calls prepare/reset.
+
+## 5. Model colour
+
+Kept separate from dynamics and from the existing per-band Character and global Colour.
+
+- Residue on the band component `u = gEff·bp`, before Character: `u1 = u + r_m`,
+  `r_c = Character(u1)`, the engine adds `r_m + r_c`. Order: model colour → band Character →
+  global Colour.
+- Curve: `f(u) = tanh(κu)/κ + e·tanh²(κu)/κ`, residue `f(u) − u`, first-order ADAA with
+  `H(u) = ln cosh(κu)/κ² + (e/κ)(u − tanh(κu)/κ) − u²/2`, then a 5 Hz DC blocker; scaled per sample
+  by the drive. Not oversampled (the global Colour OS does not apply to band models; ADAA is the
+  anti-aliasing measure, measured in §8).
+- FET: κ = 1.2, e = 0.05; drive = colour·(0.15 + 0.85·min(1, G/20 dB)) — mostly odd, rises with
+  reduction depth. Opto: κ = 0.8, e = 0.06; drive = colour (level-dependent through the curve, even
+  and odd). All *tunable*. Drive includes activity and band mix, so mix 0 % adds no colour.
+- Precision bands never run model colour. Model colour off (0 %) is bit-identical to no colour.
+- Drive alignment: when the lookahead lines run (another band's lookahead, or Constant Latency), a
+  model band's gains are delayed by the full audio delay, so the drive is delayed by the same
+  per-band line: one line per band and lane, neutral history 0 (not 1), the same tap crossfade as
+  the gains, copied on engine changeover.
+- At colour 0 % nothing is added (the add is skipped, not `+ 0`), so a model band with colour off
+  is bit-identical to the same band without model colour. Model colour has its own on/off state,
+  separate from the band Character's.
+
+## 6. Controls and compatibility
+
+New per-band parameters (schema rows appended, AU versionHint 3; ids stable from first release):
+
+| ID suffix | Name | Type / range | Default | Mapping |
+|---|---|---|---|---|
+| `model` | Model | choice: Precision, FET Classic, Opto Leveler | Precision (0) | per band |
+| `fetRatio` | FET Ratio | choice: 4:1, 8:1, 12:1, 20:1 | 4:1 | stepped |
+| `fetAttack` | FET Attack | 20–800 µs, log | 250 µs | open-loop τ_a |
+| `fetRelease` | FET Release | 50–1100 ms, log | 250 ms | §3 convention |
+| `optoMode` | Opto Mode | choice: Compress, Limit | Compress | §4 |
+| `modelColour` | Model Colour | 0–100 %, linear | 50 % | §5 |
+
+Enum indices are append-only. A state without these fields loads them at their defaults, so every
+existing session stays Precision. The state format version stays 1 (missing → default is the
+existing rule; bumping it would make older builds reject newer sessions instead of ignoring the new
+fields).
+
+Compatibility (FET Classic and Opto Leveler):
+
+| Control | Status | Engine behaviour | UI |
+|---|---|---|---|
+| Threshold | shared | FET threshold / Opto Peak Reduction | active |
+| Makeup | shared | Output / Gain, outside the loop | active |
+| Low Freq, High Freq, Range, Mix, Width, Link, Stereo mode, Bypass, Character, detector channels, detector range (Own/Band/Custom) | shared | as Precision | active |
+| Ratio, Knee, Attack, Release | replaced by the model's own | ignored | greyed, value kept |
+| Detector type, Det Blend, RMS Time | not applicable (model detector) | ignored | greyed, value kept |
+| SC Source External | not supported (feedback detection) | forced Main | greyed, value kept |
+| Lookahead | not supported (no gain lead) | the band's gains get no lead; its set value still counts toward the plugin latency | greyed, value kept |
+| Adaptive Rel, Freq Rel, Transient | not supported | ignored | greyed, value kept |
+| Direction Up | not supported | forced Down | greyed, value kept |
+| FET controls | FET only | — | shown in the Model tab for FET |
+| Opto Mode | Opto only | — | shown in the Model tab for Opto |
+
+Switching back to Precision restores every kept value. Forced values are never written into the
+parameters: one shared helper (`effectiveBandSettings` in the DSP layer) applies them, used by
+DynamicsCore and the lookahead/latency code, so engine-level tests and the plugin see the same
+rules. Latency never depends on the model: the model only drops the band's gain lead (its gain
+delay equals the audio delay), so `model` is automatable without a latency change. Low Latency mode
+keeps its contract (it already forces lookahead and oversampling to 0); Constant Latency keeps
+the latency at its maximum as before.
+
+Metering: the band GR meter shows the requested reduction (model `G`, scaled by activity), the
+same quantity as for Precision. Overlap Blend corrects the applied gains after that measurement, so
+the meter is labelled "requested"; tests measure requested and applied gains separately.
+
+## 7. Transitions, rates, CPU, latency
+
+- Model change (any direction): the new model is primed from the previous reduction per lane
+  (Precision: smoother amount; FET: G; Opto: §4), so the gain is continuous; the colour drive ramps
+  out on the old curve and in on the new one (20 ms each). While a model runs, the Precision RMS
+  mean square keeps advancing (one multiply-add) and on return the adaptive-release follower and
+  onset followers are re-primed (slow amount = 0, onset followers = current |d|), so the return
+  has no step from stale state. Model states are covered by reset, fault detection and
+  recovery, retirement and engine changeover. No allocation.
+- Rates: dynamics per sample for every model (no 16-sample hold); filter coefficients and colour
+  curve constants on the existing 16-sample grid; detector filter per sample.
+- Latency: none added by the models. A band switched to a model contributes 0 ms lookahead.
+- CPU budget: 8 bands of FET or Opto at 48 kHz within 2x the Precision 8-band figure of the
+  baseline benchmark on the same machine (indicative: shared virtual machine).
+
+## 8. Acceptance method (frozen)
+
+All at 48 kHz unless stated; also 44.1 and 96 kHz where noted. Block sizes {1, 37, 128, 512} cycled
+for plugin-level tests. Warm-up: 0.5 s of signal or as stated. Levels in dBFS of a sine peak.
+
+Layer 1 — standalone cores (driven by a level/sample sequence):
+
+1. Static curve: for each FET ratio and each Opto mode, steady level, 1 s settle (Opto 3 s), output
+   slope between `T_R + R·W/2 + 6` and +10 dB above that within ±3 % of 1/R, and output level within
+   ±1 dB of the static prediction; exactly 0 reduction 3 dB below the knee start (`T_R − W/2`).
+2. FET attack (constant-level steps −40 → −20 dBFS, T = −30): with 20 µs, ≥ 63 % of the final
+   reduction within 0.25 ms of the step for every one of the 16 step phases relative to a 16-sample
+   grid. Closed-loop scaling: at 800 µs the 63 % time at 4:1 is 3x to 7x the time at 20:1 (feedback
+   predicts R(20)/R(4) = 5).
+3. FET release: from 10 dB, time to 3.7 dB equals the knob within ±2 % with `s` pinned to 0 (single
+   50 ms hit, knobs 50, 250, 1100 ms), within +5 % unpinned; a 3 s hold releases ≥ 1.3x slower than
+   the single hit at each of those knobs.
+4. Opto history: three histories (single 50 ms hit; 3 s sustained; 10 × 50 ms hits at 3 Hz) each
+   ending at 6 ± 0.5 dB reduction, then silence. Time from 6 dB to 1 dB: sustained ≥ 3x short,
+   repeated ≥ 1.5x short. After 0.3 s of silence, more reduction remains after sustained than
+   after short.
+5. Stability/edge: from 10 dB reduction at default settings, silence → exactly neutral within 10 s
+   (FET) and 60 s (Opto, after a 3 s hold); ±1e6 input and denormal input stay finite; no NaN on any
+   parameter extreme.
+
+Layer 2 — band adapter (one band, DynamicsCore + engine, GainTrace and the plugin's band filters):
+
+6. Integrated timing: repeat 2 and 3 through a 300–3000 Hz band on a 1 kHz tone, measured on the
+   applied gain trace; report detector-filter and Width effects.
+7. Requested vs applied gain under Blend with two overlapping bands: requested from the meter,
+   applied from a post-Blend trace hook (added for tests); both reported. Stack: the model band's
+   gain trace equals the gain its region applies.
+
+Layer 3 — plugin:
+
+8. Legacy exactness: the six fixed Precision sessions of `tests/LegacyRenderTests.cpp` render
+   bit-identically to the baseline fingerprints (same platform/compiler). In-tree (all CI
+   platforms): Precision output is bit-identical whatever the FET/Opto/colour parameter values.
+9. State: a baseline state (no new fields) loads as Precision with new fields at defaults; a state
+   with the new fields round-trips; unknown future fields are kept; undo/redo restores model
+   changes.
+10. Transitions: switching models while compressing a steady tone changes the band gain by less than
+    0.5 dB from one sample to the next; no allocation (AllocationCounter) while switching,
+    automating and running 8 model bands.
+11. Nonlinearity: harmonics rise with level (FET also with reduction depth); two-tone IMD
+    (1 k + 1.2 k, −12 dBFS each) reported; aliasing of a 7 kHz tone at −6 dBFS with colour 100 %:
+    reported, and the ADAA colour's largest non-harmonic component is at least 6 dB below that of
+    the same curve without ADAA; DC after the blocker < −80 dBFS; silence in → silence out exactly.
+12. Plugin static transfer: one band, colour 0 %, steady tone in band: output level within ±1 dB of
+    the core's static prediction (corrected for the band filter's response) and unity below the
+    knee start (±0.01 dB). Integration matrix: 1 and 8 bands, adjacent and overlapping regions, a
+    40–120 Hz band, mixed models, Stack/Blend, mix 50 %, M/S and L/R, external sidechain selected
+    (forced Main): finite, bounded (no output > +6 dB over input peak + makeup), and the in-band
+    level reduced by at least half the predicted reduction.
+13. Latency (Constant Latency off): reported latency identical whatever the band models; a band
+    switched to a model keeps its gains aligned with the delayed audio (impulse alignment test).
+
+Negative controls (must make the named test fail; kept as test-only switches on the cores):
+
+- Wrong detector placement (feed-forward on the input level, ratio-scaled so the static curve is
+  right above the knee): test 2's closed-loop scaling fails.
+- Optical history disabled (no slow cell, no memory): test 4 fails.
+- Coarse FET envelope updates (state updated every 16 samples, held between): test 2's phase sweep
+  fails.
+- A muted output must not pass: tests 1–3 also require the measured output level to be within
+  1 dB of the static prediction.
+
+Not run in M3-A and reported as such: DAW tests (Cubase), reference matching against UA plugins
+or hardware (NOT MEASURED), human listening (PENDING).
