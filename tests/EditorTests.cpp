@@ -111,9 +111,10 @@ std::vector<juce::String> interactiveIds (juce::Component& root)
 }
 
 // The band parameters the engine implements today (PluginProcessor::readEngineSettings).
-const std::vector<const char*> kColumnSuffixes { schema::band::bypass, schema::band::thresh, schema::band::ratio,
-                                                 schema::band::attack, schema::band::release };
-const std::vector<const char*> kInspectorSuffixes { schema::band::fLo, schema::band::fHi, schema::band::width, schema::band::knee,
+// The compact band card carries only the band's bypass; its dynamics live in the inspector.
+const std::vector<const char*> kColumnSuffixes { schema::band::bypass };
+const std::vector<const char*> kInspectorSuffixes { schema::band::thresh, schema::band::ratio, schema::band::attack, schema::band::release,
+                                                    schema::band::fLo, schema::band::fHi, schema::band::width, schema::band::knee,
                                                     schema::band::range, schema::band::makeup, schema::band::mix,
                                                     schema::band::character,
                                                     schema::band::stereoMode, schema::band::dynDir, schema::band::link,
@@ -206,7 +207,9 @@ TEST_CASE ("Editor binding audit: every widget is a parameter or a documented ac
                                                "action_presetPrevious", "action_presetNext", "action_presetMenu",
                                                "action_presetSave", "action_abA", "action_abB",
                                                "action_inspectorTab_band", "action_inspectorTab_detector",
-                                               "action_inspectorTab_timing", "action_soloBand", "action_listenBand" };
+                                               "action_inspectorTab_timing", "action_soloBand", "action_listenBand",
+                                               "action_compressorModel",
+                                               "action_viewSpectrum", "action_viewDynamics", "action_viewSidechain" };
     for (int slot = 1; slot <= schema::kActiveSlots; ++slot)
     {
         documentedActions.insert ("action_removeBand_" + juce::String (slot));
@@ -532,8 +535,8 @@ TEST_CASE ("Editor columns are ordered by frequency while identity stays with th
     // Geometry follows the order; widgets keep their slot's parameters.
     CHECK (ed.getColumn (2).getX() < ed.getColumn (3).getX());
     CHECK (ed.getColumn (3).getX() < ed.getColumn (1).getX());
-    CHECK (findById (ed.getColumn (1), juce::String (id (1, schema::band::thresh))) != nullptr);
-    CHECK (findById (ed.getColumn (2), juce::String (id (2, schema::band::thresh))) != nullptr);
+    CHECK (findById (ed.getColumn (1), juce::String (id (1, schema::band::bypass))) != nullptr);
+    CHECK (findById (ed.getColumn (2), juce::String (id (2, schema::band::bypass))) != nullptr);
     for (int slot : { 1, 2, 3 })
         CHECK (findById (ed.getColumn (slot), "action_removeBand_" + juce::String (slot)) != nullptr);
 }
@@ -673,7 +676,7 @@ TEST_CASE ("Editor: column order uses the lower edge, crossed edges are shown so
     ed.refreshFromProcessor();
     CHECK (ed.getColumn (3).getRangeText() == juce::String::fromUTF8 ("50 \xe2\x80\x93 8.0k Hz"));
     CHECK (ed.getColumn (3).getNameText() == "LOW MID");
-    CHECK (ed.getInspector().getTitleText() == "BAND");
+    CHECK (ed.getInspector().getTitleText() == juce::String::fromUTF8 ("BAND 3 \xc2\xb7 LOW MID"));
 }
 
 TEST_CASE ("Editor meters: both channels, nothing stale after hide / show or when audio stops", "[ui][editor]")
@@ -1300,11 +1303,15 @@ TEST_CASE ("Editor console: empty places, the needle and the clip meter", "[ui][
         CHECK (place.getHeight() == last.getHeight());
     }
 
-    // The needle: square-root scale from 0 to 20 dB, titled with the selected band.
-    CHECK (ui::NeedleMeter::angleFor (0.0f) == 50.0f);
+    // The needle: square-root scale from 0 dB (left) to 20 dB (right), titled with the selected
+    // band, inside the inspector's meter well.
+    CHECK (ui::NeedleMeter::angleFor (0.0f) == -50.0f);
     CHECK_THAT (ui::NeedleMeter::angleFor (5.0f), WithinAbs (0.0, 1e-4));
-    CHECK (ui::NeedleMeter::angleFor (20.0f) == -50.0f);
-    CHECK (ui::NeedleMeter::angleFor (40.0f) == -50.0f);
+    CHECK (ui::NeedleMeter::angleFor (20.0f) == 50.0f);
+    CHECK (ui::NeedleMeter::angleFor (40.0f) == 50.0f);
+    CHECK (ed.getNeedle().getParentComponent() == &ed.getInspector());
+    CHECK (ed.getNeedle().getBounds() == ed.getInspector().getMeterBounds());
+    CHECK (ed.getNeedle().getWidth() >= ui::theme::needleMinWidth);
     ed.selectSlot (2);
     CHECK (ed.getNeedle().getTitleText() == juce::String::fromUTF8 ("GAIN REDUCTION \xc2\xb7 BAND 2"));
     ed.selectSlot (0);
@@ -1558,16 +1565,18 @@ TEST_CASE ("Editor layout: eight bands fit without overlap and controls keep the
             CHECK_FALSE (col.getBounds().intersects (ed.getInspector().getBounds()));
             previous = col.getBounds();
 
-            for (auto* suffix : { schema::band::thresh, schema::band::ratio })
-            {
-                auto& s = control<juce::Slider> (col, id (slot, suffix));
-                CHECK (juce::jmin (s.getWidth(), s.getHeight() - 16) >= ui::theme::knobPrimary);
-            }
-            for (auto* suffix : { schema::band::attack, schema::band::release })
-            {
-                auto& s = control<juce::Slider> (col, id (slot, suffix));
-                CHECK (juce::jmin (s.getWidth(), s.getHeight() - 16) >= ui::theme::knobSecondary);
-            }
+            // The card keeps its band's bypass and remove buttons and the GR ladder.
+            CHECK (col.getLocalBounds().contains (control<juce::Button> (col, id (slot, schema::band::bypass)).getBounds()));
+            CHECK (col.getLocalBounds().contains (control<juce::Button> (col, "action_removeBand_" + std::to_string (slot)).getBounds()));
+            CHECK (col.getGrBar().getWidth() >= 40);
+        }
+
+        // The large controls of the selected band in the inspector.
+        for (auto* suffix : { schema::band::thresh, schema::band::ratio, schema::band::attack, schema::band::release })
+        {
+            auto& s = control<juce::Slider> (ed.getInspector(), id (4, suffix));
+            INFO ("primary " << suffix);
+            CHECK (juce::jmin (s.getWidth(), s.getHeight() - 28) >= ui::theme::knobPrimary);
         }
 
         // WCAG 2.2 target size: every button is at least 24 x 24.
@@ -1590,6 +1599,302 @@ TEST_CASE ("Editor layout: eight bands fit without overlap and controls keep the
             CHECK (ed.getInspector().getLocalBounds().contains (c->getBoundsInParent().translated (c->getParentComponent()->getX(), c->getParentComponent()->getY())));
         }
     }
+}
+
+TEST_CASE ("Editor dynamics view: transfer curve, operating point and gain-reduction history", "[ui][editor][dynamics]")
+{
+    Rig r;
+    REQUIRE (r.editor != nullptr);
+    auto& ed = *r.editor;
+    auto& view = ed.getDynamics();
+
+    // View tabs.
+    CHECK (ed.getView() == ui::PluginEditor::View::Spectrum);
+    CHECK (ed.getSpectrum().isVisible());
+    CHECK_FALSE (view.isVisible());
+    click (ed, "action_viewDynamics");
+    CHECK (ed.getView() == ui::PluginEditor::View::Dynamics);
+    CHECK (view.isVisible());
+    CHECK_FALSE (ed.getSpectrum().isVisible());
+    CHECK (view.getBounds() == ed.getSpectrum().getBounds());
+    CHECK (control<juce::Button> (ed, "action_viewDynamics").getToggleState());
+
+    // No band: unity.
+    CHECK (view.getSelectedSlot() == 0);
+    CHECK (view.outputLevelDb (-20.0) == -20.0);
+
+    REQUIRE (r.proc.getBandSlots().createBand() == 1);
+    setPlain (r.proc, id (1, schema::band::fLo), 200.0f);
+    setPlain (r.proc, id (1, schema::band::fHi), 5000.0f);
+    setPlain (r.proc, id (1, schema::band::thresh), -30.0f);
+    setPlain (r.proc, id (1, schema::band::ratio), 4.0f);
+    setPlain (r.proc, id (1, schema::band::knee), 0.0f);
+    setPlain (r.proc, id (1, schema::band::range), 12.0f);
+    ed.refreshFromProcessor();
+    ed.selectSlot (1);
+    CHECK (view.getSelectedSlot() == 1);
+
+    // Static curve: unity below the threshold, 4:1 above, clamped by the range, makeup added.
+    CHECK_THAT (view.outputLevelDb (-50.0), WithinAbs (-50.0, 1e-4));
+    CHECK_THAT (view.outputLevelDb (-22.0), WithinAbs (-28.0, 1e-4));                // 8 dB over -> 2 dB out
+    CHECK_THAT (view.outputLevelDb (0.0), WithinAbs (-12.0, 1e-4));                  // range limit: 12 dB
+    setPlain (r.proc, id (1, schema::band::makeup), 3.0f);
+    CHECK_THAT (view.outputLevelDb (-50.0), WithinAbs (-47.0, 1e-4));
+    setPlain (r.proc, id (1, schema::band::makeup), 0.0f);
+
+    // Operating point: the input level that gives a reduction (inverse of the curve).
+    CHECK_THAT (view.inputLevelForReduction (-6.0), WithinAbs (-22.0, 1e-3));         // 6 dB reduction = 8 dB over at 4:1
+    CHECK_THAT (view.inputLevelForReduction (-12.0), WithinAbs (-14.0, 1e-3));        // start of the range limit
+    setPlain (r.proc, id (1, schema::band::knee), 12.0f);
+    for (double gr : { -0.5, -3.0, -9.0 })
+    {
+        const double in = view.inputLevelForReduction (gr);
+        CHECK_THAT (view.outputLevelDb (in) - in, WithinAbs (gr, 1e-3));              // round trip through the knee
+    }
+
+    // History: one value per tick, oldest first, for every band (not just the selected one).
+    std::array<float, ui::DynamicsView::historyLength> values {};
+    const int before = view.copyHistory (1, values.data(), (int) values.size());
+    test::OfflineRenderer renderer (r.proc);
+    REQUIRE (renderer.prepare (48000.0, 512, {}));
+    renderer.render (test::makeNoise (2, 24000, 3u, 0.7f), nullptr, { 512 });
+    ed.refreshFromProcessor();
+    const int after = view.copyHistory (1, values.data(), (int) values.size());
+    CHECK (after == before + 1);
+    CHECK (values[(size_t) after - 1] == ed.getColumn (1).getGrBar().getCurrentDb());
+    CHECK (values[(size_t) after - 1] < -3.0f);
+    CHECK (view.copyHistory (2, values.data(), (int) values.size()) == after);        // unused band: zeros, same length
+    CHECK (values[(size_t) after - 1] == 0.0f);
+    CHECK (view.copyHistory (0, values.data(), 8) == 0);
+
+    for (int i = 0; i < ui::DynamicsView::historyLength + 20; ++i) ed.refreshFromProcessor();
+    CHECK (view.copyHistory (1, values.data(), (int) values.size()) == ui::DynamicsView::historyLength);   // bounded
+    CHECK (values[ui::DynamicsView::historyLength - 1] == 0.0f);                       // audio stopped: back to zero
+
+    // Geometry: the two panels are inside the view and do not overlap.
+    CHECK (view.getLocalBounds().toFloat().contains (view.curveBounds()));
+    CHECK (view.getLocalBounds().toFloat().contains (view.historyBounds()));
+    CHECK_FALSE (view.curveBounds().intersects (view.historyBounds()));
+    CHECK (view.historyBounds().getWidth() > 300.0f);
+
+    click (ed, "action_viewSpectrum");
+    CHECK (ed.getSpectrum().isVisible());
+}
+
+TEST_CASE ("Editor sidechain view: sources, detector ranges, channels, warnings and selection", "[ui][editor][routing]")
+{
+    Rig r;
+    REQUIRE (r.editor != nullptr);
+    auto& ed = *r.editor;
+    auto& view = ed.getRouting();
+
+    // View tab: same place as the other displays.
+    CHECK_FALSE (view.isVisible());
+    click (ed, "action_viewSidechain");
+    CHECK (ed.getView() == ui::PluginEditor::View::Sidechain);
+    CHECK (view.isVisible());
+    CHECK_FALSE (ed.getSpectrum().isVisible());
+    CHECK_FALSE (ed.getDynamics().isVisible());
+    CHECK (view.getBounds() == ed.getSpectrum().getBounds());
+    CHECK (control<juce::Button> (ed, "action_viewSidechain").getToggleState());
+    CHECK_FALSE (control<juce::Button> (ed, "action_viewSpectrum").getToggleState());
+
+    // No bands: nothing routed.
+    ed.refreshFromProcessor();
+    CHECK (view.getRoutes().empty());
+    CHECK (view.getDescription() == "No bands.");
+    CHECK (view.sidechainStateText() == "Not connected");
+
+    for (int i = 0; i < 3; ++i) REQUIRE (r.proc.getBandSlots().createBand() == i + 1);
+    ed.refreshFromProcessor();
+    REQUIRE (view.getRoutes().size() == 3);
+
+    // Rows follow the column order; defaults: main input, own range, L/R.
+    {
+        std::vector<int> slots;
+        for (const auto& route : view.getRoutes()) slots.push_back (route.slot);
+        CHECK (slots == ed.getColumnOrder());
+        const auto& first = view.getRoutes()[0];
+        CHECK_FALSE (first.external);
+        CHECK (first.rangeMode == schema::scModeOwn);
+        CHECK (first.detLoHz == first.bandLoHz);
+        CHECK (first.detHiHz == first.bandHiHz);
+        CHECK (ui::RoutingView::labelText (first).startsWith ("Own range"));
+        CHECK (ui::RoutingView::channelText (first) == "L/R");
+    }
+
+    const auto routeOf = [&view] (int slot) -> const ui::RoutingView::Route&
+    {
+        for (const auto& route : view.getRoutes())
+            if (route.slot == slot) return route;
+        FAIL ("slot " << slot << " not shown");
+        return view.getRoutes().front();
+    };
+
+    // Band 2 follows band 3's range, and the label says so.
+    setPlain (r.proc, id (2, schema::band::scMode), (float) schema::scModeBand);
+    setPlain (r.proc, id (2, schema::band::scRef), 3.0f);
+    setPlain (r.proc, id (2, schema::band::scChan), 1.0f);
+    ed.refreshFromProcessor();
+    {
+        const auto& route = routeOf (2);
+        CHECK (route.rangeMode == schema::scModeBand);
+        CHECK (route.refSlot == 3);
+        CHECK (route.refUsed);
+        CHECK (route.detLoHz == plain (r.proc, id (3, schema::band::fLo)));
+        CHECK (route.detHiHz == plain (r.proc, id (3, schema::band::fHi)));
+        CHECK (ui::RoutingView::rangeText (route).startsWith ("Band 3 range ("));
+        CHECK (ui::RoutingView::channelText (route) == "Mid");
+    }
+
+    // A reference to an unused slot keeps that slot's range (as the DSP does) and says it is not in use;
+    // one beyond the parameter slots is the band's own range.
+    setPlain (r.proc, id (2, schema::band::scRef), 6.0f);
+    ed.refreshFromProcessor();
+    CHECK_FALSE (routeOf (2).refUsed);
+    CHECK (routeOf (2).detLoHz == plain (r.proc, id (6, schema::band::fLo)));
+    CHECK (ui::RoutingView::rangeText (routeOf (2)).endsWith ("not in use"));
+    setPlain (r.proc, id (2, schema::band::scRef), 12.0f);
+    ed.refreshFromProcessor();
+    CHECK (routeOf (2).rangeMode == schema::scModeOwn);
+    CHECK (routeOf (2).detLoHz == routeOf (2).bandLoHz);
+
+    // Band 3: a custom range.
+    setPlain (r.proc, id (3, schema::band::scMode), (float) schema::scModeCustom);
+    setPlain (r.proc, id (3, schema::band::scLo), 200.0f);
+    setPlain (r.proc, id (3, schema::band::scHi), 2000.0f);
+    ed.refreshFromProcessor();
+    CHECK_THAT (routeOf (3).detLoHz, WithinRel (200.0f, 1e-3f));
+    CHECK_THAT (routeOf (3).detHiHz, WithinRel (2000.0f, 1e-3f));
+    CHECK (ui::RoutingView::rangeText (routeOf (3)).startsWith ("Custom "));
+
+    // Band 1 on the external sidechain: a warning while the host has none connected.
+    setPlain (r.proc, id (1, schema::band::scSource), 1.0f);
+    ed.refreshFromProcessor();
+    CHECK (routeOf (1).external);
+    CHECK (routeOf (1).sidechainMissing);
+    CHECK (view.getDescription().contains ("Band 1 detects the sidechain"));
+    CHECK (view.getDescription().contains ("not compressing"));
+    {
+        test::OfflineRenderer renderer (r.proc);
+        REQUIRE (renderer.prepare (48000.0, 256, { 2, 2 }));     // the host connects a stereo sidechain
+        ed.refreshFromProcessor();
+        CHECK (view.getSidechainChannels() == 2);
+        CHECK (view.sidechainStateText() == "2 channels");
+        CHECK_FALSE (routeOf (1).sidechainMissing);
+        CHECK_FALSE (view.getDescription().contains ("not compressing"));
+    }
+
+    // Clicking a band selects it and opens the inspector's Detector tab.
+    ed.selectSlot (1);
+    ed.getInspector().setTab (ui::BandInspector::Tab::Band);
+
+TEST_CASE ("Editor display tabs: one view at a time, never saved, each fed by real data", "[ui][editor][views]")
+{
+    Rig r;
+    REQUIRE (r.editor != nullptr);
+    auto& ed = *r.editor;
+    const auto before = r.proc.getState().copyState().toXmlString();
+
+    auto& tabs = ed.getViewTabs();
+    REQUIRE (tabs.getNumItems() == 3);
+    CHECK (tabs.getItemText (0) == "Spectrum");
+    CHECK (tabs.getItemText (1) == "Dynamics");
+    CHECK (tabs.getItemText (2) == "Sidechain");
+    for (int i = 0; i < 3; ++i) CHECK (tabs.isItemEnabled (i));   // every view has its data source
+
+    for (auto [cid, v] : { std::pair { "action_viewDynamics", ui::PluginEditor::View::Dynamics },
+                           std::pair { "action_viewSidechain", ui::PluginEditor::View::Sidechain },
+                           std::pair { "action_viewSpectrum", ui::PluginEditor::View::Spectrum } })
+    {
+        click (ed, cid);
+        CHECK (ed.getView() == v);
+        const int shown = (int) ed.getSpectrum().isVisible() + (int) ed.getDynamics().isVisible() + (int) ed.getRouting().isVisible();
+        CHECK (shown == 1);
+    }
+    // The view is not part of the plugin state.
+    CHECK (r.proc.getState().copyState().toXmlString() == before);
+
+    // A new editor opens on the spectrum.
+    click (ed, "action_viewDynamics");
+    r.holder.reset();
+    r.holder = openEditor (r.proc);
+    r.editor = dynamic_cast<ui::PluginEditor*> (r.holder.get());
+    REQUIRE (r.editor != nullptr);
+    CHECK (r.editor->getView() == ui::PluginEditor::View::Spectrum);
+}
+
+TEST_CASE ("Editor inspector: the compressor model switch tells the truth", "[ui][editor][model]")
+{
+    Rig r;
+    REQUIRE (r.editor != nullptr);
+    auto& ed = *r.editor;
+    REQUIRE (r.proc.getBandSlots().createBand() == 1);
+    ed.refreshFromProcessor();
+    ed.selectSlot (1);
+    const auto before = r.proc.getState().copyState().toXmlString();
+
+    auto& model = ed.getInspector().getModelSwitch();
+    REQUIRE (model.getNumItems() == 3);
+    CHECK (model.getItemText (0) == "Precision");
+    CHECK (model.getItemText (1) == "FET Classic");
+    CHECK (model.getItemText (2) == "Opto Leveler");
+    CHECK (model.getSelectedItemIndex() == 0);
+    CHECK (model.isItemEnabled (0));
+    CHECK_FALSE (model.isItemEnabled (1));          // no FET compressor in the engine
+    CHECK_FALSE (model.isItemEnabled (2));          // no opto compressor in the engine
+    CHECK (model.getCell (1)->getTooltip().contains ("not built yet"));
+    CHECK (ui::BandInspector::isModelAvailable (ui::BandInspector::Model::Precision));
+    CHECK_FALSE (ui::BandInspector::isModelAvailable (ui::BandInspector::Model::FetClassic));
+    CHECK_FALSE (ui::BandInspector::isModelAvailable (ui::BandInspector::Model::OptoLeveler));
+
+    // Even a forced selection snaps back and changes no state.
+    model.setSelectedItemIndex (1);
+    CHECK (model.getSelectedItemIndex() == 0);
+    CHECK (r.proc.getState().copyState().toXmlString() == before);
+
+    // The card shows the same, read-only (no drop-down to open).
+    CHECK (ui::BandColumn::getModelText() == "Precision");
+    std::vector<juce::ComboBox*> combos; collect (ed.getColumn (1), combos);
+    CHECK (combos.empty());
+
+    // Precision keeps its real controls: Threshold stays Threshold, Makeup stays Makeup.
+    CHECK (control<juce::Slider> (ed.getInspector(), id (1, schema::band::thresh)).getTitle() == "Band 1 Threshold");
+    CHECK (control<juce::Slider> (ed.getInspector(), id (1, schema::band::makeup)).getTitle() == "Band 1 Makeup");
+}
+
+TEST_CASE ("Editor header: the preset name is centred between its arrows", "[ui][editor][presets]")
+{
+    Rig r;
+    REQUIRE (r.editor != nullptr);
+    auto& ed = *r.editor;
+
+    for (int width : { ui::PluginEditor::minWidth, ui::PluginEditor::defaultWidth, ui::PluginEditor::maxWidth })
+    {
+        INFO ("editor width " << width);
+        ed.setSize (width, ui::PluginEditor::defaultHeight);
+        const auto field = ed.getPresetBox().getBounds();
+        const auto prev = ed.getPresetPrevious().getBounds();
+        const auto next = ed.getPresetNext().getBounds();
+        const auto save = ed.getPresetSave().getBounds();
+        // Symmetric arrows: the field's centre is the centre between them, so centred text is too.
+        CHECK (field.getX() - prev.getRight() == next.getX() - field.getRight());
+        CHECK (prev.getWidth() == next.getWidth());
+        CHECK_FALSE (field.intersects (prev));
+        CHECK_FALSE (field.intersects (next));
+        CHECK (save.getX() >= next.getRight());
+        CHECK (field.getWidth() >= 120);
+    }
+
+    // Short names are drawn whole, long ones shortened with an ellipsis inside the text area.
+    const auto area = ui::PluginEditor::PresetBox::textArea (ed.getPresetBox().getLocalBounds().toFloat());
+    const auto font = ui::theme::label (13.0f, 0.06f);
+    CHECK (ui::PluginEditor::PresetBox::displayedText ("Starter - Drums", area.getWidth()) == "Drums");
+    const juce::String longName ("An Extremely Long User Preset Name That Cannot Possibly Fit In The Field");
+    const auto shown = ui::PluginEditor::PresetBox::displayedText (longName, area.getWidth());
+    CHECK (shown.endsWith (juce::String::fromUTF8 ("\xe2\x80\xa6")));
+    CHECK (ui::theme::textWidth (font, shown) <= area.getWidth());
+    CHECK (shown.length() > 4);
 }
 
 TEST_CASE ("Theme tokens meet the contrast targets", "[ui][theme]")
@@ -1741,7 +2046,75 @@ TEST_CASE ("Editor screenshots", "[.screenshot]")
         {
             r.editor->setSize (ui::PluginEditor::minWidth, ui::PluginEditor::defaultHeight);
             save (*r.editor, "editor_8_bands_min_width");
+            r.editor->setSize (ui::PluginEditor::minWidth, ui::PluginEditor::minHeight);
+            save (*r.editor, "editor_8_bands_min_size");
         }
+    }
+
+    // The approved layout at the reference's aspect (1544 x 1018 is 1.517:1): four bands, band 2
+    // selected, a test signal of noise plus three tones through the real processor. Every value
+    // on screen comes from that state and that signal.
+    {
+        Rig r;
+        REQUIRE (r.editor != nullptr);
+        for (int i = 0; i < 4; ++i) r.proc.getBandSlots().createBand();
+        const float edges[4][2] { { 20.0f, 120.0f }, { 120.0f, 400.0f }, { 400.0f, 1800.0f }, { 2000.0f, 6000.0f } };
+        for (int slot = 1; slot <= 4; ++slot)
+        {
+            setPlain (r.proc, id (slot, schema::band::fLo), edges[slot - 1][0]);
+            setPlain (r.proc, id (slot, schema::band::fHi), edges[slot - 1][1]);
+            setPlain (r.proc, id (slot, schema::band::thresh), -30.0f);
+        }
+
+        test::OfflineRenderer renderer (r.proc);
+        REQUIRE (renderer.prepare (48000.0, 512, {}));
+        const auto signal = [] (int n, std::uint32_t seed)
+        {
+            auto b = test::makeNoise (2, n, seed, 0.08f);
+            static double phase[3] {};
+            const double hz[3] { 235.0, 1600.0, 6400.0 }, amp[3] { 0.35, 0.12, 0.06 };
+            for (int i = 0; i < n; ++i)
+            {
+                float v = 0.0f;
+                for (int k = 0; k < 3; ++k)
+                {
+                    v += (float) (amp[k] * std::sin (phase[k]));
+                    phase[k] += juce::MathConstants<double>::twoPi * hz[k] / 48000.0;
+                }
+                for (int c = 0; c < 2; ++c) b.addSample (c, i, v);
+            }
+            return b;
+        };
+        r.editor->setSize (1360, 896);
+        for (int i = 0; i < 30; ++i)
+        {
+            renderer.render (signal (2048, (std::uint32_t) (200 + i)), nullptr, { 512 });
+            r.editor->refreshFromProcessor();
+        }
+        r.editor->selectSlot (2);
+        r.editor->refreshFromProcessor();
+        save (*r.editor, "approved_default");
+
+        r.editor->setView (ui::PluginEditor::View::Dynamics);
+        r.editor->refreshFromProcessor();
+        save (*r.editor, "approved_view_dynamics");
+        r.editor->setView (ui::PluginEditor::View::Sidechain);
+        r.editor->refreshFromProcessor();
+        save (*r.editor, "approved_view_sidechain");
+        r.editor->setView (ui::PluginEditor::View::Spectrum);
+
+        save (r.editor->getInspector(), "approved_inspector_band_tab");
+        r.editor->getInspector().setTab (ui::BandInspector::Tab::Detector);
+        save (r.editor->getInspector(), "approved_inspector_detector_tab");
+        r.editor->getInspector().setTab (ui::BandInspector::Tab::Timing);
+        save (r.editor->getInspector(), "approved_inspector_timing_tab");
+        r.editor->getInspector().setTab (ui::BandInspector::Tab::Band);
+
+        // HiDPI: the same window at 125 % scale, rendered at 2x device pixels.
+        r.editor->setUiScalePercent (125);
+        r.editor->refreshFromProcessor();
+        save (*r.editor, "approved_scale_125_hidpi", 2.0f);
+        r.editor->setUiScalePercent (100);
     }
 }
 

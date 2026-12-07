@@ -132,9 +132,10 @@ void drawCard (juce::Graphics& g, juce::Rectangle<float> r, bool selected)
 
     if (selected)
     {
-        g.setColour (accent.withAlpha (0.14f));
+        // Amber selection (approved layout): a soft halo inside a fine amber edge.
+        g.setColour (selection.withAlpha (0.16f));
         g.drawRoundedRectangle (r.reduced (2.5f), radiusModule - 2.5f, 3.0f);
-        g.setColour (accent.withAlpha (0.9f));
+        g.setColour (selection.withAlpha (0.92f));
         g.drawRoundedRectangle (r.reduced (0.75f), radiusModule - 0.75f, 1.5f);
     }
     else

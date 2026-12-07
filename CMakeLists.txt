@@ -136,6 +136,10 @@ set(TL_UI_SOURCES
     source/ui/MeterRail.cpp
     source/ui/SpectrumView.h
     source/ui/SpectrumView.cpp
+    source/ui/DynamicsView.h
+    source/ui/DynamicsView.cpp
+    source/ui/RoutingView.h
+    source/ui/RoutingView.cpp
     source/ui/PluginEditor.h
     source/ui/PluginEditor.cpp)
 

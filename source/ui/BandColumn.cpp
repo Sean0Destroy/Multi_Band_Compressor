@@ -62,17 +62,7 @@ BandColumn::BandColumn (PluginProcessor& p, int slotNumber)
     addAndMakeVisible (remove);
 
     addAndMakeVisible (grBar);
-
-    threshold.setParameter (apvts, id (schema::band::thresh), "Threshold", name + " Threshold", colour);
-    threshold.getSlider().getProperties().set (TlLookAndFeel::fillFromStartProperty, true);   // ring fills from its start, like Ratio
-    ratio.setParameter (apvts, id (schema::band::ratio), "Ratio", name + " Ratio", colour);
-    attack.setParameter (apvts, id (schema::band::attack), "Attack", name + " Attack", colour);
-    release.setParameter (apvts, id (schema::band::release), "Release", name + " Release", colour);
-    attack.setShortCaption ("Att");
-    release.setShortCaption ("Rel");
-
-    for (auto* k : { &threshold, &ratio, &attack, &release })
-        addAndMakeVisible (*k);
+    grBar.setTitle (name + " gain reduction");
 
     setTitle (name);
     addMouseListener (this, true);   // a click on any child also selects the band
@@ -107,9 +97,8 @@ void BandColumn::refresh (double nowMs, bool audioRunning)
     if (nowBypassed != bypassedLook)
     {
         bypassedLook = nowBypassed;
-        const float alpha = bypassedLook ? 0.4f : 1.0f;
-        for (auto* c : std::initializer_list<juce::Component*> { &grBar, &threshold, &ratio, &attack, &release })
-            c->setAlpha (alpha);
+        grBar.setAlpha (bypassedLook ? 0.4f : 1.0f);
+        repaint();
     }
 
     const auto range = getRangeText();
@@ -134,8 +123,8 @@ void BandColumn::mouseDown (const juce::MouseEvent& e)
 
 void BandColumn::Header::paintButton (juce::Graphics& g, bool highlighted, bool)
 {
-    auto r = getLocalBounds().toFloat().reduced (8.0f, 0.0f);
-    r.removeFromTop (8.0f);
+    auto r = getLocalBounds().toFloat().reduced (10.0f, 0.0f);
+    r.removeFromTop (9.0f);
 
     auto top = r.removeFromTop (18.0f);
     theme::drawSlotChip (g, top.removeFromLeft (18.0f), owner.slot, 11.0f);
@@ -147,7 +136,7 @@ void BandColumn::Header::paintButton (juce::Graphics& g, bool highlighted, bool)
     if (theme::textWidth (nameFont, name) > top.getWidth()) name = name.substring (0, 3);
     theme::drawTracked (g, name, top, juce::Justification::centredLeft, nameFont);
 
-    r.removeFromTop (3.0f);
+    r.removeFromTop (4.0f);
     g.setColour (theme::textMid);
     g.setFont (theme::mono (10.0f));
     g.drawFittedText (owner.shownRange.isNotEmpty() ? owner.shownRange : owner.getRangeText(),
@@ -162,8 +151,29 @@ void BandColumn::Header::paintButton (juce::Graphics& g, bool highlighted, bool)
 
 void BandColumn::paint (juce::Graphics& g)
 {
-    // A raised card; the chip carries the slot colour, the ice outline marks the selection.
+    // A raised card; the chip carries the slot colour, the amber outline marks the selection.
     theme::drawCard (g, getLocalBounds().toFloat(), selected);
+
+    const float dim = bypassedLook ? 0.45f : 1.0f;
+
+    // "GR" before the ladder.
+    g.setColour (theme::textMid.withMultipliedAlpha (dim));
+    theme::drawTracked (g, "GR", grLegendBounds.toFloat(), juce::Justification::centredLeft, theme::label (9.0f, 0.16f));
+
+    // The compressor model: a recessed, read-only pill (no chevron: there is nothing to choose yet).
+    if (! modelBounds.isEmpty())
+    {
+        const auto pill = modelBounds.toFloat();
+        g.setColour (theme::background.withAlpha (0.7f));
+        g.fillRoundedRectangle (pill, theme::radiusControl);
+        g.setColour (theme::border.withAlpha (0.8f));
+        g.drawRoundedRectangle (pill.reduced (0.5f), theme::radiusControl, 1.0f);
+        g.setColour (theme::textMid.withMultipliedAlpha (dim));
+        const auto font = theme::label (9.0f, 0.2f);
+        auto text = getModelText().toUpperCase();
+        if (theme::textWidth (font, text) > pill.getWidth() - 12.0f) text = text.substring (0, 4);
+        theme::drawTracked (g, text, pill.reduced (8.0f, 0.0f), juce::Justification::centredLeft, font);
+    }
 }
 
 void BandColumn::resized()
@@ -171,44 +181,53 @@ void BandColumn::resized()
     auto r = getLocalBounds();
     select.setBounds (r.removeFromTop (headerHeight));
 
-    r.removeFromTop (8);
-    grBar.setBounds (r.removeFromTop (5).reduced (8, 0));
+    auto inner = r.reduced (10, 0);
+    inner.removeFromBottom (8);
 
-    auto foot = r.removeFromBottom (34).reduced (6, 0).withTrimmedTop (4).withTrimmedBottom (6);      // 24 px buttons
-    const int half = (foot.getWidth() - 3) / 2;
-    bypass.setBounds (foot.removeFromLeft (half));
-    foot.removeFromLeft (3);
-    remove.setBounds (foot);
+    // GR ladder, then the model pill on the left and Byp / x on the right of the last row.
+    auto grRow = inner.removeFromTop (14);
+    grLegendBounds = grRow.removeFromLeft (20);
+    grRow.removeFromLeft (4);
+    grBar.setBounds (grRow.withSizeKeepingCentre (grRow.getWidth(), 6));
 
-    // Threshold, ratio, then attack and release side by side, spread over the height.
-    auto main = r.reduced (4, 0).withTrimmedTop (6).withTrimmedBottom (2);
-    const int hThresh = ParamKnob::heightFor (54), hRatio = ParamKnob::heightFor (36), hPair = ParamKnob::heightFor (30);
-    const int spare = juce::jmax (0, main.getHeight() - hThresh - hRatio - hPair) / 2;
-    const int knobWidth = juce::jmin (main.getWidth(), 76);
-
-    threshold.setBounds (main.removeFromTop (hThresh).withSizeKeepingCentre (knobWidth, hThresh));
-    main.removeFromTop (spare);
-    ratio.setBounds (main.removeFromTop (hRatio).withSizeKeepingCentre (knobWidth, hRatio));
-    main.removeFromTop (spare);
-    auto pair = main.removeFromTop (hPair);
-    const int pairWidth = juce::jmin (pair.getWidth(), 2 * 40 + 6);
-    pair = pair.withSizeKeepingCentre (pairWidth, hPair);
-    const int each = (pair.getWidth() - 6) / 2;
-    attack.setBounds (pair.removeFromLeft (each));
-    pair.removeFromLeft (6);
-    release.setBounds (pair);
+    auto foot = inner.removeFromBottom (24);
+    const int removeW = 24, bypassW = 34;
+    remove.setBounds (foot.removeFromRight (removeW));
+    foot.removeFromRight (3);
+    bypass.setBounds (foot.removeFromRight (bypassW));
+    foot.removeFromRight (6);
+    modelBounds = foot.getWidth() >= 36 ? foot.withSizeKeepingCentre (foot.getWidth(), 22) : juce::Rectangle<int>();
 }
 
 // =============================================================================================
 EmptyStrip::EmptyStrip()
 {
     setInterceptsMouseClicks (false, true);
-    add.setButtonText ("+ Add");
+    add.setButtonText ("+");
     add.setComponentID ("action_addBand");
     add.setTitle ("Add band");
-    add.getProperties().set (style::small, true);
+    add.setTooltip ("Add a band (or drag across the spectrum)");
     add.onClick = [this] { if (onAdd) onAdd(); };
     addAndMakeVisible (add);
+}
+
+void EmptyStrip::AddButton::paintButton (juce::Graphics& g, bool highlighted, bool down)
+{
+    // A thin ring with a plus; brighter on hover, ice ring for keyboard focus.
+    const auto r = getLocalBounds().toFloat();
+    const auto disc = juce::Rectangle<float> (26.0f, 26.0f).withCentre (r.getCentre());
+    const auto ink = (highlighted || down ? theme::textHi : theme::textMid).withMultipliedAlpha (isEnabled() ? 1.0f : 0.4f);
+    if (highlighted || down)
+    {
+        g.setColour (theme::highlight.withMultipliedAlpha (down ? 2.0f : 1.4f));
+        g.fillEllipse (disc);
+    }
+    g.setColour (hasKeyboardFocus (false) ? theme::accent : ink.withMultipliedAlpha (0.8f));
+    g.drawEllipse (disc.reduced (0.5f), 1.0f);
+    g.setColour (ink);
+    const auto c = disc.getCentre();
+    g.fillRect (juce::Rectangle<float> (10.0f, 1.2f).withCentre (c));
+    g.fillRect (juce::Rectangle<float> (1.2f, 10.0f).withCentre (c));
 }
 
 void EmptyStrip::paint (juce::Graphics& g)
@@ -217,24 +236,20 @@ void EmptyStrip::paint (juce::Graphics& g)
     const auto r = getLocalBounds().toFloat();
     juce::Path shape;
     shape.addRoundedRectangle (r, theme::radiusModule);
-    g.setColour (theme::emptyBase.withAlpha (0.35f));
+    g.setColour (theme::emptyBase.withAlpha (0.3f));
     g.fillPath (shape);
 
-    g.setColour (theme::border.withAlpha (0.75f));
+    g.setColour (theme::border.withAlpha (0.7f));
     juce::Path edge;
     edge.addRoundedRectangle (r.reduced (0.5f), theme::radiusModule);
     juce::Path dashed;
     const float dashes[] { 4.0f, 4.0f };
     juce::PathStrokeType (1.0f).createDashedStroke (dashed, edge, dashes, 2);
     g.fillPath (dashed);
-
-    g.setColour (theme::textLow);
-    theme::drawTracked (g, "EMPTY", r.withSizeKeepingCentre (r.getWidth(), 14.0f).translated (0.0f, -20.0f),
-                        juce::Justification::centred, theme::label (10.0f, 0.24f));
 }
 
 void EmptyStrip::resized()
 {
-    add.setBounds (getLocalBounds().withSizeKeepingCentre (juce::jmin (getWidth() - 16, 70), 24).translated (0, 10));
+    add.setBounds (getLocalBounds().withSizeKeepingCentre (juce::jmin (getWidth(), 40), juce::jmin (getHeight(), 40)));
 }
 } // namespace tl::ui

@@ -7,9 +7,11 @@
 
 namespace tl::ui
 {
-/** One console strip, permanently tied to a parameter slot (1..8). The editor only shows the
-    strips of used slots. Header (slot chip, name by frequency, range; selects the band), gain
-    reduction ladder, threshold, ratio, attack and release, then bypass and remove. */
+/** One compact band card, permanently tied to a parameter slot (1..8). The editor only shows the
+    cards of used slots. Header (slot chip, name by frequency, range; selects the band), the
+    gain-reduction ladder, the band's compressor model (read-only: Precision is the only model
+    built), then bypass and remove. The dynamics controls live in the inspector of the selected
+    band. */
 class BandColumn final : public juce::Component
 {
 public:
@@ -47,7 +49,12 @@ public:
     void resized() override;
     void mouseDown (const juce::MouseEvent&) override;
 
-    static constexpr int headerHeight = 50;
+    /** The compressor model shown on the card. Read-only: the engine has one per-band
+        compressor today (no model parameter exists), so the card says so instead of offering
+        a choice it cannot make. */
+    static juce::String getModelText() { return "Precision"; }
+
+    static constexpr int headerHeight = 44;
 
 private:
     /** The strip header: a real button, so that a band can be selected from the keyboard. */
@@ -71,25 +78,29 @@ private:
     ParamToggle bypass;
     juce::TextButton remove;
     GrBar grBar;
-    ParamKnob threshold { 10.0f, 8.0f, 0.18f }, ratio { 10.0f, 8.0f, 0.18f },
-              attack { 10.0f, 8.0f, 0.18f }, release { 10.0f, 8.0f, 0.18f };
+    juce::Rectangle<int> grLegendBounds, modelBounds;
 
     JUCE_DECLARE_NON_COPYABLE_WITH_LEAK_DETECTOR (BandColumn)
 };
 
-/** What stands in an unused place of the strip row: hatched, dashed edge, "Empty" and "+ Add". */
+/** What stands in an unused place of the band row: a dashed edge and a round "+" (add a band). */
 class EmptyStrip final : public juce::Component
 {
 public:
     EmptyStrip();
     std::function<void()> onAdd;
-    juce::TextButton& getAddButton() noexcept { return add; }
+    juce::Button& getAddButton() noexcept { return add; }
 
     void paint (juce::Graphics&) override;
     void resized() override;
 
 private:
-    juce::TextButton add;
+    /** The round "+" in the middle of the place. Its text stays "+" for screen readers and tests. */
+    struct AddButton final : public juce::TextButton
+    {
+        void paintButton (juce::Graphics&, bool highlighted, bool down) override;
+    };
+    AddButton add;
 
     JUCE_DECLARE_NON_COPYABLE_WITH_LEAK_DETECTOR (EmptyStrip)
 };

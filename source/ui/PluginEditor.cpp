@@ -55,7 +55,7 @@ struct Lockup
 } // namespace
 
 PluginEditor::PluginEditor (PluginProcessor& p)
-    : juce::AudioProcessorEditor (p), processor (p), spectrum (p), inspector (p), meterRail (p), clipView (p)
+    : juce::AudioProcessorEditor (p), processor (p), spectrum (p), dynamics (p), routing (p), inspector (p), meterRail (p), clipView (p)
 {
     setLookAndFeel (&lookAndFeel);
 
@@ -158,9 +158,33 @@ PluginEditor::PluginEditor (PluginProcessor& p)
     lowLatencyOn = processor.getState().getRawParameterValue (schema::global::lowLatency);
     content.addAndMakeVisible (lowLatency);
 
-    // ---- Left column: display, strips, needle and inspector ----------------------------------
+    // ---- Left column: display (spectrum, dynamics, sidechain), cards, inspector -------------------
     spectrum.onSelect = [this] (int s) { refreshFromProcessor(); selectSlot (s); };
     content.addAndMakeVisible (spectrum);
+    content.addChildComponent (dynamics);
+    content.addChildComponent (routing);
+    // A click on a band in the sidechain view opens its detector controls.
+    routing.onSelect = [this] (int s) { selectSlot (s); inspector.setTab (BandInspector::Tab::Detector); };
+
+    viewTabs.setComponentID ("action_displayView");
+    viewTabs.setItems ({ "Spectrum", "Dynamics", "Sidechain" });
+    viewTabs.setTitle ("Display");
+    {
+        const char* ids[] { "action_viewSpectrum", "action_viewDynamics", "action_viewSidechain" };
+        const char* tips[] { "Input and output spectrum with the bands and their response",
+                             "The selected band's transfer curve and its recent gain reduction",
+                             "What each band's detector listens to: main input or the external sidechain, "
+                             "its frequency range and channels" };
+        for (int i = 0; i < 3; ++i)
+        {
+            viewTabs.getCell (i)->setComponentID (ids[i]);
+            viewTabs.getCell (i)->setTitle (viewTabs.getItemText (i) + " view");
+            viewTabs.setItemTooltip (i, tips[i]);
+        }
+    }
+    viewTabs.setSelectedItemIndex (0, juce::dontSendNotification);
+    viewTabs.onChange = [this] (int index) { setView ((View) index); };
+    content.addAndMakeVisible (viewTabs);
 
     for (int slot = 1; slot <= schema::kActiveSlots; ++slot)
     {
@@ -176,8 +200,8 @@ PluginEditor::PluginEditor (PluginProcessor& p)
         placeholders[(size_t) slot - 1] = std::move (empty);
     }
 
-    content.addAndMakeVisible (needle);
     content.addAndMakeVisible (inspector);
+    inspector.setMeterComponent (&needle);      // the analog meter sits in the inspector's left well
 
     // ---- Master strip ---------------------------------------------------------------------------
     content.addAndMakeVisible (meterRail);
@@ -271,6 +295,7 @@ PluginEditor::PluginEditor (PluginProcessor& p)
 PluginEditor::~PluginEditor()
 {
     stopTimer();
+    spectrum.resetPeakHover();
     processor.setAudition (dsp::AuditionMode::None, 0);   // nobody could switch it off without the editor
     setLookAndFeel (nullptr);
 }
@@ -288,6 +313,17 @@ CaptionLabel& PluginEditor::makeLegend (const juce::String& text)
 std::vector<int> PluginEditor::getColumnOrder() const
 {
     return { shownOrder.begin(), shownOrder.begin() + shownCount };
+}
+
+void PluginEditor::setView (View v)
+{
+    const bool changed = v != view;
+    view = v;
+    viewTabs.setSelectedItemIndex ((int) view, juce::dontSendNotification);
+    spectrum.setVisible (view == View::Spectrum);
+    dynamics.setVisible (view == View::Dynamics);
+    routing.setVisible (view == View::Sidechain);
+    if (changed) spectrum.resetPeakHover();
 }
 
 void PluginEditor::afterStateChange()
@@ -407,6 +443,8 @@ void PluginEditor::selectSlot (int slot)
 
     selectedSlot = slot;
     spectrum.setSelectedSlot (slot);
+    dynamics.setSelectedSlot (slot);
+    routing.setSelectedSlot (slot);
     for (auto& c : columns)
         c->setSelected (c->getSlot() == slot);
     inspector.setSlot (slot);
@@ -459,7 +497,12 @@ void PluginEditor::refreshFromProcessor()
 
     const double now = juce::Time::getMillisecondCounterHiRes();
     for (int i = 0; i < shownCount; ++i)
-        columns[(size_t) shownOrder[(size_t) i] - 1]->refresh (now, running);
+    {
+        auto& column = *columns[(size_t) shownOrder[(size_t) i] - 1];
+        column.refresh (now, running);
+        dynamics.pushGainReduction (column.getSlot(), column.getGrBar().getCurrentDb());
+    }
+    dynamics.endTick();
 
     if (selectedSlot > 0)
         if (auto* dir = processor.getState().getRawParameterValue (schema::bandParamId (selectedSlot, schema::band::dynDir)))
@@ -540,11 +583,25 @@ void PluginEditor::refreshFromProcessor()
 
     inspector.refresh();
     spectrum.refresh (running);
+    routing.refresh (getColumnOrder());
     meterRail.refresh (now, running);
     clipView.refresh (now, running);
 }
 
 //==============================================================================
+juce::String PluginEditor::PresetBox::displayedText (const juce::String& fullName, float width)
+{
+    // Only the preset's own name: no "Starter" or "User" label in front of it.
+    auto name = fullName.startsWith (starterPrefix) ? fullName.substring (starterPrefix.length()) : fullName;
+    const auto font = theme::label (13.0f, 0.06f);
+    if (theme::textWidth (font, name) <= width) return name;
+
+    const juce::String dots = juce::String::fromUTF8 ("\xe2\x80\xa6");
+    while (name.isNotEmpty() && theme::textWidth (font, name.trimEnd() + dots) > width)
+        name = name.dropLastCharacters (1);
+    return name.trimEnd() + dots;
+}
+
 void PluginEditor::PresetBox::paintButton (juce::Graphics& g, bool highlighted, bool)
 {
     // The name field inside the preset capsule: a slightly deeper pill, ringed only for focus or hover.
@@ -558,14 +615,11 @@ void PluginEditor::PresetBox::paintButton (juce::Graphics& g, bool highlighted, 
         g.drawRoundedRectangle (r.reduced (0.5f), rad, 1.0f);
     }
 
-    // Only the preset's own name: no "Starter" or "User" label in front of it.
-    auto inner = r.reduced (14.0f, 0.0f);
-    auto name = getButtonText();
-    if (name.startsWith (starterPrefix)) name = name.substring (starterPrefix.length());
-
+    // Centred in the field, which itself sits centred between the two arrows.
+    const auto inner = textArea (r);
+    const auto font = theme::label (13.0f, 0.06f);
     g.setColour (theme::textHi);
-    g.setFont (theme::label (13.0f, 0.06f));
-    g.drawText (name, inner, juce::Justification::centredLeft, true);
+    theme::drawTracked (g, displayedText (getButtonText(), inner.getWidth()), inner, juce::Justification::centred, font);
 }
 
 void PluginEditor::ArrowButton::paintButton (juce::Graphics& g, bool highlighted, bool down)
@@ -645,6 +699,15 @@ void PluginEditor::paintContent (juce::Graphics& g)
         drawAtBaseline (g, "MULTIBAND", x, baseline, lockup.font);
     }
 
+    // The display panel: one module around the tab strip and the view.
+    if (! displayBounds.isEmpty())
+    {
+        theme::drawModule (g, displayBounds.toFloat());
+        g.setColour (theme::lattice.withAlpha (0.7f));
+        g.fillRect ((float) displayBounds.getX() + 1.0f, (float) (displayBounds.getY() + theme::displayTabHeight),
+                    (float) displayBounds.getWidth() - 2.0f, 1.0f);
+    }
+
     // The master strip and the lines between its sections.
     if (! masterBounds.isEmpty())
     {
@@ -713,7 +776,7 @@ void PluginEditor::layoutContent()
         const int lowLatW = buttonWidth ("Low Latency");
         const int presetFixed = 32 + 4 + 4 + 32 + 4 + saveW;
         const int fixedWidth = brandWidth + presetFixed + (32 + 4 + 32) + lowLatW + scaleW + bypassW;
-        const int presetMin = 96, presetMax = 280;
+        const int presetMin = 120, presetMax = 340;
         // 14 px between the groups when there is room, down to 8.
         const int gap = juce::jlimit (8, 14, (header.getWidth() - fixedWidth - presetMin) / 5);
 
@@ -747,6 +810,7 @@ void PluginEditor::layoutContent()
     // ---- Body: left column and master strip ----------------------------------------------------
     auto body = face;
     body.removeFromTop (theme::bodyPadTop);
+    spectrum.resetPeakHover();       // a new layout or scale: any pending peak read-out starts over
     body.removeFromBottom (theme::bodyPadBottom);
     body = body.reduced (theme::bodyPadSide, 0);
 
@@ -756,19 +820,25 @@ void PluginEditor::layoutContent()
     {
         auto left = body;
         auto bottom = left.removeFromBottom (bottomRowHeight);
-        needle.setBounds (bottom.removeFromLeft (theme::needleWidth));
-        bottom.removeFromLeft (theme::rowGap);
-        inspector.setBounds (bottom);
+        inspector.setBounds (bottom);      // it places the needle in its meter well
         left.removeFromBottom (theme::rowGap);
         stripBounds = left.removeFromBottom (stripRowHeight);
         left.removeFromBottom (theme::rowGap);
-        spectrum.setBounds (left);
 
-        // Status messages (solo, listen, preset errors) in the display's title strip, after its
-        // title; the band read-out uses the right-hand end of the same strip.
-        const auto sb = spectrum.getBounds();
-        statusLabel.setBounds (sb.getX() + 190, sb.getY() + 5, juce::jmax (0, sb.getWidth() / 2 - 190), 18);
+        // The display panel: the view tabs and the status line in its top strip, the view below.
+        displayBounds = left;
+        auto tabStrip = left.removeFromTop (theme::displayTabHeight).reduced (10, 4);
+        const int tabsW = viewTabs.getPreferredWidth() + 36;
+        viewTabs.setBounds (tabStrip.removeFromLeft (juce::jmin (tabsW, tabStrip.getWidth())).withSizeKeepingCentre (juce::jmin (tabsW, tabStrip.getWidth()), 26));
+        tabStrip.removeFromLeft (16);
+        statusLabel.setBounds (tabStrip);
         statusLabel.toFront (false);
+
+        const auto view = left.reduced (4, 0).withTrimmedBottom (4);
+        if (view != spectrum.getBounds()) spectrum.resetPeakHover();
+        spectrum.setBounds (view);
+        dynamics.setBounds (view);
+        routing.setBounds (view);
     }
 
     {

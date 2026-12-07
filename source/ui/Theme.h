@@ -42,6 +42,12 @@ inline const juce::Colour meterHigh  { 0xffd2f4f8 };   // a level bar near 0 dBF
 inline const juce::Colour ladderOff  { 0xff253c54 };   // an unlit gain-reduction step
 inline const juce::Colour emptyBase  { 0xff162a3f };   // an empty strip's place (drawn faint)
 
+// Approved Multiband layout (UI milestone): selection and the analog gain-reduction meter.
+inline const juce::Colour selection  { 0xfff2b46a };   // soft amber: the selected band card, the active compressor model
+inline const juce::Colour ivory      { 0xfff1e8d2 };   // the gain-reduction meter's face
+inline const juce::Colour ivoryShade { 0xffd9ccad };   // its lower edge (face gradient)
+inline const juce::Colour ivoryInk   { 0xff2b2722 };   // scale, figures and needle on the ivory face
+
 /** Permanent slot colours (slot 1..8), pastel. Always shown together with the slot number. */
 inline juce::Colour slotColour (int slot) noexcept
 {
@@ -63,17 +69,19 @@ inline constexpr int bodyPadTop        = 0;     // panels start right under the 
 inline constexpr int bodyPadBottom     = 16;
 inline constexpr int bodyPadSide       = 16;
 inline constexpr int bodyGap           = 14;    // between the left column and the master strip
-inline constexpr int rowGap            = 12;    // display / strips / inspector
-inline constexpr int displayHeight     = 262;   // default; the display takes any extra height
-inline constexpr int displayMinHeight  = 200;
-inline constexpr int columnStripHeight = 308;
-inline constexpr int inspectorHeight   = 178;
-inline constexpr int needleWidth       = 232;
-inline constexpr int masterWidth       = 268;
-inline constexpr int stripGap          = 6;
+inline constexpr int rowGap            = 12;    // display / band row / inspector
+inline constexpr int displayTabHeight  = 36;    // the display panel's tab strip (Spectrum, Dynamics, Sidechain)
+inline constexpr int displayHeight     = 300;   // default, tab strip included; the display takes any extra height
+inline constexpr int displayMinHeight  = 200;   // the view under the tab strip, at least
+inline constexpr int columnStripHeight = 128;   // the row of compact band cards
+inline constexpr int inspectorHeight   = 338;   // the selected band's panel (needle, model, controls)
+inline constexpr int needleWidth       = 300;   // the ivory meter inside the inspector, at most
+inline constexpr int needleMinWidth    = 214;
+inline constexpr int masterWidth       = 280;
+inline constexpr int stripGap          = 8;
 inline constexpr int pad               = 8;
-inline constexpr int columnMinWidth    = 96;
-inline constexpr int columnMaxWidth    = 220;
+inline constexpr int columnMinWidth    = 92;
+inline constexpr int columnMaxWidth    = 200;
 inline constexpr int knobPrimary       = 36;    // smallest knob of the strip's first row (ratio)
 inline constexpr int knobSecondary     = 30;    // attack and release
 inline constexpr int knobCaptionGap    = 13;    // the legend between a knob and its value
@@ -115,7 +123,7 @@ void drawWell (juce::Graphics&, juce::Rectangle<float>);
 void drawModule (juce::Graphics&, juce::Rectangle<float>);
 
 /** A band card: a module raised above the faceplate (lighter glass, soft drop shadow).
-    `selected` adds the ice outline. */
+    `selected` adds the amber outline. */
 void drawCard (juce::Graphics&, juce::Rectangle<float>, bool selected);
 
 /** The rounded slot chip: the slot number on its pastel colour. */
