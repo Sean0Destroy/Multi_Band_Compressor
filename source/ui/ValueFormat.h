@@ -8,7 +8,7 @@
 // host-facing parameter text (which stays unit-less and fixed-decimal).
 namespace tl::ui::fmt
 {
-enum class Unit { Hz, Ms, Db, Ratio, Percent, Fraction, None };
+enum class Unit { Hz, Ms, Db, Ratio, Percent, Fraction, Us, None };
 
 /** Unit of a parameter, derived from its schema label and range. */
 Unit unitFor (const schema::ParamSpec&) noexcept;

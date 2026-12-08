@@ -48,6 +48,8 @@ void BandEngineBase::prepare (double sampleRate, int /*maximumBlockSize: interna
         bc.amount.setTarget (0.0f);
         bc.amount.prepare (core.sampleRate());
         for (auto& d : bc.dc) d.prepare (core.sampleRate());
+    for (auto& mc : modelColour)
+        for (auto& d : mc.dc) d.prepare (core.sampleRate());
     }
     characterMix.setTarget (0.0f);
     characterMix.prepare (core.sampleRate(), 0.010);
@@ -162,6 +164,13 @@ bool BandEngineBase::continueFrom (const IBandEngine& running) noexcept
         dcBlocker[c] = from->dcBlocker[c];
     }
     for (int b = 0; b < kMaxBands; ++b) bandColour[b] = from->bandColour[b];
+    for (int b = 0; b < kMaxBands; ++b)
+    {
+        modelColour[b] = from->modelColour[b];
+        driveNeutralWritten[b] = from->driveNeutralWritten[b];
+        for (int c = 0; c < kMaxChannels; ++c)
+            driveDelays->line[b][c] = from->driveDelays->line[b][c];
+    }
     characterDelay = from->characterDelay;
     characterMix = from->characterMix;
     characterDrive = from->characterDrive;
@@ -541,7 +550,7 @@ BandEngineBase::LookaheadConfig BandEngineBase::lookaheadTarget() const noexcept
     LookaheadConfig c;
     c.audio = lookaheadLatencySamples (settings, core.sampleRate());
     for (int i = 0; i < kMaxBands; ++i)
-        c.gain[i] = std::max (0, c.audio - lookaheadSamples ((double) settings.bands[(size_t) i].lookaheadMs, core.sampleRate()));
+        c.gain[i] = std::max (0, c.audio - lookaheadSamples ((double) bandLookaheadLeadMs (settings.bands[(size_t) i]), core.sampleRate()));
     return c;
 }
 
@@ -550,6 +559,8 @@ void BandEngineBase::resetLookaheadLines() noexcept
     for (auto& d : audioDelay) d.fill (0.0f);
     for (auto& band : gainDelay) for (auto& d : band) d.fill (1.0f);
     for (auto& w : gainNeutralWritten) w = kLookaheadRing;
+    for (auto& band : driveDelays->line) for (auto& d : band) d.fill (0.0f);
+    for (auto& w : driveNeutralWritten) w = kLookaheadRing;
 }
 
 void BandEngineBase::applyLookahead (float* const* channels, int nCh, int offset, int n) noexcept
@@ -607,12 +618,35 @@ void BandEngineBase::applyLookahead (float* const* channels, int nCh, int offset
                         line.buffer[(lookWrite + j) & (kLookaheadRing - 1)] = 1.0f;
                 gainNeutralWritten[bi] = std::min (kLookaheadRing, gainNeutralWritten[bi] + n);
             }
+            if (driveNeutralWritten[bi] < kLookaheadRing)
+            {
+                for (auto& line : driveDelays->line[bi])
+                    for (int j = 0; j < n; ++j)
+                        line.buffer[(lookWrite + j) & (kLookaheadRing - 1)] = 0.0f;
+                driveNeutralWritten[bi] = std::min (kLookaheadRing, driveNeutralWritten[bi] + n);
+            }
             continue;
         }
 
         gainNeutralWritten[bi] = 0;
         for (int c = 0; c < nCh; ++c)
             gainDelay[bi][c].process (core.mutableGains (bi, c), n, lookWrite, lookCurrent.gain[bi], to.gain[bi], fade);
+
+        // The model colour drive takes the same path as the gains, so it stays aligned with them.
+        // While the core runs no model colour, the lines hold zeros (written once round the ring).
+        if (core.modelColourActive (bi))
+        {
+            driveNeutralWritten[bi] = 0;
+            for (int c = 0; c < nCh; ++c)
+                driveDelays->line[bi][c].process (core.mutableModelDrive (bi, c), n, lookWrite, lookCurrent.gain[bi], to.gain[bi], fade);
+        }
+        else if (driveNeutralWritten[bi] < kLookaheadRing)
+        {
+            for (auto& line : driveDelays->line[bi])
+                for (int j = 0; j < n; ++j)
+                    line.buffer[(lookWrite + j) & (kLookaheadRing - 1)] = 0.0f;
+            driveNeutralWritten[bi] = std::min (kLookaheadRing, driveNeutralWritten[bi] + n);
+        }
     }
 
     lookWrite = (lookWrite + n) & (kLookaheadRing - 1);
@@ -668,6 +702,7 @@ void BandEngineBase::reset() noexcept
     {
         resetRegion (i);
         resetBandColour (i);
+        resetModelColour (i);
         bandColour[i].amount.setTarget (0.0f);
         bandColour[i].amount.snap();
     }
@@ -816,6 +851,8 @@ void BandEngineBase::run (float* const* channels, int numChannels, int numSample
 
         if (externalGains != nullptr) externalGains->position += n;
         if (gainTrace != nullptr)     gainTrace->position += n;
+        if (appliedTrace != nullptr)  appliedTrace->position += n;
+        if (levelTrace != nullptr)    levelTrace->position += n;
     }
 
     numSidechain = 0;   // the sidechain pointers are only valid for this call
@@ -908,12 +945,25 @@ void BandEngineBase::processChunk (float* const* channels, int nCh, int offset, 
         {
             resetRegion (bi);
             resetBandColour (bi);
+            resetModelColour (bi);
         }
 
     applyOverlapBlend (nCh, n, pos);
+    if (appliedTrace != nullptr)
+        for (int bi = 0; bi < kMaxBands; ++bi)
+            if (core.isActive (bi))
+                for (int c = 0; c < nCh; ++c)
+                    if (float* dst = appliedTrace->data[bi][c])
+                    {
+                        const float* g = core.gains (bi, c);
+                        for (int j = 0; j < n && appliedTrace->position + j < appliedTrace->capacity; ++j)
+                            dst[appliedTrace->position + j] = g[j];
+                    }
     prepareBandColour (n);
+    prepareModelColour (nCh, n);
     applyChunk (channels, nCh, offset, n, pos);
     finishBandColour (nCh);
+    finishModelColour (nCh);
 
     // ---- Coloration (wet path) and the oversampling latency --------------------------------------
     applyCharacter (channels, nCh, offset, n);
@@ -1264,7 +1314,106 @@ void BandEngineBase::finishBandColour (int nCh) noexcept
     }
 }
 
+void BandEngineBase::resetModelColour (int band) noexcept
+{
+    auto& mc = modelColour[band];
+    mc.running = mc.chunkOn = false;
+    for (int c = 0; c < kMaxChannels; ++c)
+    {
+        mc.xPrev[c] = mc.hPrev[c] = 0.0;
+        mc.dc[c].reset();
+    }
+}
+
+void BandEngineBase::prepareModelColour (int nCh, int n) noexcept
+{
+    for (int bi = 0; bi < kMaxBands; ++bi)
+    {
+        auto& mc = modelColour[bi];
+        mc.chunkOn = false;
+
+        if (! core.isActive (bi))
+        {
+            if (mc.running) resetModelColour (bi);
+            continue;
+        }
+
+        const bool driven = core.modelColourActive (bi);
+        if (! driven && ! mc.running)
+            continue;                                // Precision, or a model at 0 %: nothing runs
+
+        if (! mc.running)
+        {
+            resetModelColour (bi);
+            mc.running = true;
+        }
+
+        // The curve only changes while its drive has been 0 for the whole delay, so the switch
+        // is silent; the antiderivative state follows the new curve.
+        const auto curveModel = core.modelColourCurve (bi);
+        if (curveModel != mc.curveModel)
+        {
+            mc.curveModel = curveModel;
+            mc.curve = colourCurveFor (curveModel);
+            for (int c = 0; c < kMaxChannels; ++c)
+                mc.hPrev[c] = mc.curve.antiderivative (mc.xPrev[c]);
+        }
+
+        // The DC blocker's tail after the core stopped: run on with no drive.
+        if (! driven)
+            for (int c = 0; c < nCh; ++c)
+                std::fill (core.mutableModelDrive (bi, c), core.mutableModelDrive (bi, c) + n, 0.0f);
+
+        mc.chunkOn = true;
+    }
+}
+
+void BandEngineBase::finishModelColour (int nCh) noexcept
+{
+    for (int bi = 0; bi < kMaxBands; ++bi)
+    {
+        auto& mc = modelColour[bi];
+        if (! mc.running)
+            continue;
+
+        bool finite = true;
+        for (int c = 0; c < nCh; ++c)
+            finite = finite && mc.dc[c].isFinite() && std::isfinite (mc.hPrev[c]) && std::isfinite (mc.xPrev[c]);
+        if (! finite)
+        {
+            resetModelColour (bi);
+            continue;
+        }
+
+        if (core.modelColourActive (bi))
+            continue;
+        bool quiet = true;
+        for (int c = 0; c < nCh; ++c)
+            quiet = quiet && std::abs (mc.dc[c].y1) < 1.0e-6;
+        if (quiet)
+            resetModelColour (bi);
+    }
+}
+
 float BandEngineBase::colourTick (int band, int lane, int j, float u) noexcept
+{
+    if (! modelColour[band].chunkOn)
+        return characterTick (band, lane, j, u);
+
+    // Model colour first, then Character on the coloured component (SPEC section 5).
+    auto& mc = modelColour[band];
+    const double x = (double) u;
+    const double h = mc.curve.antiderivative (x);
+    const double residue = mc.curve.adaa (x, mc.xPrev[lane], h, mc.hPrev[lane]);
+    mc.xPrev[lane] = x;
+    mc.hPrev[lane] = h;
+    const float drive = core.modelDrive (band, lane)[j];
+    const float rm = mc.dc[lane].tick ((float) ((double) drive * residue));
+    const float rc = bandColour[band].chunkOn ? characterTick (band, lane, j, u + rm) : 0.0f;
+    return rm + rc;
+}
+
+float BandEngineBase::characterTick (int band, int lane, int j, float u) noexcept
 {
     auto& bc = bandColour[band];
     if (! sameBits (bc.drive[j], bc.curveDrive[lane]))

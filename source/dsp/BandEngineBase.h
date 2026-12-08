@@ -2,6 +2,7 @@
 
 #include <atomic>
 #include <cstdint>
+#include <memory>
 
 #include "A3Model.h"
 #include "Character.h"
@@ -49,6 +50,9 @@ public:
 
     void setExternalGains (ExternalGains* g) noexcept final { externalGains = g; }
     void setGainTrace (GainTrace* t) noexcept final        { gainTrace = t; }
+    void setAppliedGainTrace (GainTrace* t) noexcept final { appliedTrace = t; }
+    void setModelLevelTrace (GainTrace* t) noexcept final  { levelTrace = t; core.setLevelTrace (t); }
+    void setModelDiagnostics (const ModelDiagnostics& d) noexcept final { core.setModelDiagnostics (d); }
 
     /** Lookahead delay currently applied to the audio, in samples (audio thread value). */
     int getLookaheadDelay() const noexcept { return lookCurrent.audio; }
@@ -106,7 +110,7 @@ protected:
     // antiderivative anti-aliasing (residue = (H(u) - H(u_prev)) / (u - u_prev), H' = f - id),
     // a 5 Hz DC blocker on the residue, drive ramped over 20 ms, no latency. 0 % is bit-identical.
     /** True if band `band` adds character in this chunk (otherwise skip it entirely). */
-    bool colourActive (int band) const noexcept { return bandColour[band].chunkOn; }
+    bool colourActive (int band) const noexcept { return bandColour[band].chunkOn || modelColour[band].chunkOn; }
     /** False for a lane the band does not process (the side lane of a Mid band, the mid lane of a
         Side band): that lane gets no character. */
     bool colourLane (int band, int lane) const noexcept
@@ -139,6 +143,25 @@ private:
     void prepareBandColour (int n) noexcept;
     void finishBandColour (int nCh) noexcept;
     void resetBandColour (int band) noexcept;
+    /** The Character curve alone (the body colourTick had before the analog models). */
+    float characterTick (int band, int lane, int j, float u) noexcept;
+
+    // ---- Model colour (FET Classic / Opto Leveler; SPEC section 5) ------------------------------
+    // The model's own curve, applied to the band's component before Character: its residue,
+    // scaled by the core's delayed per-sample drive, with first-order ADAA and a 5 Hz DC blocker.
+    // A Precision band never runs it, so its output is bit-identical to before.
+    struct ModelColour
+    {
+        BandModel curveModel = BandModel::Precision;
+        ModelColourCurve curve;
+        bool running = false, chunkOn = false;
+        double xPrev[kMaxChannels] {}, hPrev[kMaxChannels] {};
+        DcBlocker dc[kMaxChannels];
+    };
+    ModelColour modelColour[kMaxBands];
+    void prepareModelColour (int nCh, int n) noexcept;
+    void finishModelColour (int nCh) noexcept;
+    void resetModelColour (int band) noexcept;
 
     void applyCharacter (float* const* channels, int numChannels, int offset, int n) noexcept;
     void updateAudition (bool neutral) noexcept;
@@ -191,6 +214,13 @@ private:
     int gainNeutralWritten[kMaxBands] {};    // unity samples written since the band last ran (capped)
     FadingDelayLine audioDelay[kMaxChannels];
     FadingDelayLine gainDelay[kMaxBands][kMaxChannels];
+    // The model colour drive, delayed exactly like the band's gains (neutral history: 0).
+    // On the heap (allocated with the engine, never on the audio thread): 128 KB that would
+    // otherwise sit inside the engine object and push a stack-constructed engine pair past
+    // Windows' 1 MB default stack.
+    struct DriveDelayLines { FadingDelayLine line[kMaxBands][kMaxChannels]; };
+    std::unique_ptr<DriveDelayLines> driveDelays = std::make_unique<DriveDelayLines>();
+    int driveNeutralWritten[kMaxBands] {};
     float lookFade[kChunk] {};
     void resetLookaheadLines() noexcept;
 
@@ -268,5 +298,7 @@ private:
     std::atomic<std::uint32_t> resetCount { 0 };
     ExternalGains* externalGains = nullptr;
     GainTrace* gainTrace = nullptr;
+    GainTrace* appliedTrace = nullptr;
+    GainTrace* levelTrace = nullptr;
 };
 } // namespace tl::dsp

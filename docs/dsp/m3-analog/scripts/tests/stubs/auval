@@ -1,0 +1,12 @@
+#!/bin/bash
+# STUB_AUVAL_FAIL=first|all ; STUB_AUVAL_KILL=SIGNAL (signal the script under test, then pass)
+. "$(dirname "$0")/_stublib.sh"
+n="$(stub_count auval)"
+echo "AU VALIDATION (stub) call $n: $*"
+if [ -n "${STUB_AUVAL_KILL:-}" ] && [ "$n" -eq 1 ]; then stub_kill_target "$STUB_AUVAL_KILL"; fi
+case "${STUB_AUVAL_FAIL:-}" in
+  all) echo "FAILED (stub)"; exit 1 ;;
+  first) if [ "$n" -eq 1 ]; then echo "FAILED (stub)"; exit 1; fi ;;
+esac
+echo "AU VALIDATION SUCCEEDED (stub)"
+exit 0

@@ -1,0 +1,14 @@
+#!/bin/bash
+# plutil -lint FILE | plutil -extract KEY raw -o - FILE  (simple XML plist only)
+case "${1:-}" in
+  -lint)
+    grep -q '<plist' "${2:-/nonexistent}" 2>/dev/null || { echo "${2:-}: invalid" >&2; exit 1; }
+    echo "${2}: OK" ;;
+  -extract)
+    key="$2"; file="${@: -1}"
+    [ -f "$file" ] || exit 1
+    value="$(sed -n "/<key>$key<\/key>/{n;s/.*<string>\(.*\)<\/string>.*/\1/p;}" "$file")"
+    [ -n "$value" ] || { echo "No value at that key path" >&2; exit 1; }
+    printf '%s\n' "$value" ;;
+  *) exit 1 ;;
+esac

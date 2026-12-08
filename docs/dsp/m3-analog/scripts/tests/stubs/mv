@@ -1,0 +1,16 @@
+#!/bin/bash
+# wraps the real mv
+#   STUB_MV_FAIL_MATCH  glob on the destination: fail (without moving) the first STUB_MV_FAIL_TIMES (1) matches
+#   STUB_MV_KILL_MATCH  glob on the destination: move, then signal the script under test once (STUB_MV_KILL_SIG)
+. "$(dirname "$0")/_stublib.sh"
+dst="${@: -1}"
+if stub_match "$dst" "${STUB_MV_FAIL_MATCH:-}"; then
+  n="$(stub_count mvfail)"
+  if [ "$n" -le "${STUB_MV_FAIL_TIMES:-1}" ]; then echo "mv: cannot move to '$dst': Operation not permitted (stub)" >&2; exit 1; fi
+fi
+"$REAL_MV" "$@" || exit $?
+if stub_match "$dst" "${STUB_MV_KILL_MATCH:-}"; then
+  n="$(stub_count mvkill)"
+  if [ "$n" -eq 1 ]; then stub_kill_target "${STUB_MV_KILL_SIG:-TERM}"; fi
+fi
+exit 0

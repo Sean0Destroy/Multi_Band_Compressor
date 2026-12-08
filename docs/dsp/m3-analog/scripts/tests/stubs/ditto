@@ -1,0 +1,15 @@
+#!/bin/bash
+# ditto SRC DST (copies SRC as DST, merging if DST exists)
+#   STUB_DITTO_FAIL_MATCH  glob on DST: fail after a partial copy (Info.plist only)
+#   STUB_DITTO_KILL_MATCH  glob on DST: copy, then signal the script under test (STUB_DITTO_KILL_SIG)
+. "$(dirname "$0")/_stublib.sh"
+src="$1"; dst="$2"
+if stub_match "$dst" "${STUB_DITTO_FAIL_MATCH:-}"; then
+  mkdir -p "$dst/Contents" && cp -p "$src/Contents/Info.plist" "$dst/Contents/" 2>/dev/null
+  echo "ditto: $dst: No space left on device (stub)" >&2
+  exit 1
+fi
+if [ -e "$dst" ]; then cp -a "$src/." "$dst/" || exit 1
+else cp -a "$src" "$dst" || exit 1; fi
+if stub_match "$dst" "${STUB_DITTO_KILL_MATCH:-}"; then stub_kill_target "${STUB_DITTO_KILL_SIG:-TERM}"; fi
+exit 0

@@ -1,0 +1,23 @@
+#!/bin/bash
+# --force --deep --sign - BUNDLE : writes Contents/_CodeSignature/CodeResources
+# --verify --deep --strict BUNDLE : passes if that file exists, unless told to fail:
+#   STUB_CODESIGN_VERIFY_FAIL_MATCH  glob on the bundle path
+#   STUB_CODESIGN_VERIFY_FAIL_IF_FILE  ...and only if this relative file exists in the bundle
+. "$(dirname "$0")/_stublib.sh"
+mode=""; path="${@: -1}"
+for a in "$@"; do case "$a" in --verify) mode=verify ;; --sign) mode=sign ;; esac; done
+case "$mode" in
+  sign)
+    [ -d "$path" ] || exit 1
+    [ -z "${STUB_CODESIGN_SIGN_FAIL:-}" ] || { echo "$path: signing failed (stub)" >&2; exit 1; }
+    mkdir -p "$path/Contents/_CodeSignature" && echo "adhoc" > "$path/Contents/_CodeSignature/CodeResources" ;;
+  verify)
+    [ -f "$path/Contents/_CodeSignature/CodeResources" ] || { echo "$path: code object is not signed at all" >&2; exit 1; }
+    if stub_match "$path" "${STUB_CODESIGN_VERIFY_FAIL_MATCH:-}"; then
+      if [ -z "${STUB_CODESIGN_VERIFY_FAIL_IF_FILE:-}" ] || [ -e "$path/$STUB_CODESIGN_VERIFY_FAIL_IF_FILE" ]; then
+        echo "$path: invalid signature (stub)" >&2; exit 1
+      fi
+    fi ;;
+  *) exit 1 ;;
+esac
+exit 0

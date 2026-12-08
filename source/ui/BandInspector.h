@@ -11,11 +11,13 @@ namespace tl::ui
                 channels, detector range (own, another band, custom) with its band or edges
       Timing:   lookahead, adaptive release, frequency-dependent release, transient preservation, and
                 Fixed Latency (global: it applies to every band, so it reads the same on every band)
+      Model:    the band's compressor model (Precision, FET Classic, Opto Leveler) and the model's own
+                controls; controls a model does not use are greyed on every tab, with their values kept
     Only parameters the engine actually implements are shown (no false controls). */
 class BandInspector final : public juce::Component
 {
 public:
-    enum class Tab { Band, Detector, Timing };
+    enum class Tab { Band, Detector, Timing, Model };
 
     explicit BandInspector (PluginProcessor&);
 
@@ -62,8 +64,9 @@ private:
     std::atomic<float>* stereoMode = nullptr;
     std::atomic<float>* scChan = nullptr;
     std::atomic<float>* lowLatencyOn = nullptr;   // global: greys the lookahead and Fixed Latency while on
+    std::atomic<float>* bandModel = nullptr;
 
-    juce::Label hint, warning, timingNote;
+    juce::Label hint, warning, timingNote, modelNote;
     Segment tabs;
     juce::TextButton soloButton, listenButton;
 
@@ -79,6 +82,10 @@ private:
     // Timing tab
     ParamKnob lookahead, adaptiveRelease, freqRelease, transient;
     ParamToggle fixedLatency;   // global constantLatency
+
+    // Model tab
+    ParamCombo model, fetRatio, optoMode;
+    ParamKnob fetAttack, fetRelease, modelColour;
 
     JUCE_DECLARE_NON_COPYABLE_WITH_LEAK_DETECTOR (BandInspector)
 };

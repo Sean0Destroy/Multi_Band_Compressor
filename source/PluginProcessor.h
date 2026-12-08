@@ -173,6 +173,9 @@ private:
         std::atomic<float>* character = nullptr;
         std::atomic<float>* width = nullptr;
         std::atomic<float>* dynDir = nullptr;
+        std::atomic<float>* model = nullptr;      std::atomic<float>* fetRatio = nullptr;
+        std::atomic<float>* fetAttack = nullptr;  std::atomic<float>* fetRelease = nullptr;
+        std::atomic<float>* optoMode = nullptr;   std::atomic<float>* modelColour = nullptr;
         std::atomic<float>* bypass = nullptr;
     };
 

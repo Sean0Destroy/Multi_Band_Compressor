@@ -25,6 +25,8 @@ DynamicsCore::DynamicsCore() noexcept
         b.makeup.prepare (fs);
         b.mix.prepare (fs);
         b.sourceMix.prepare (fs, kSourceFadeSeconds);
+        b.colour.prepare (fs);
+        for (int c = 0; c < kMaxChannels; ++c) { b.fet[c].prepare (fs); b.opto[c].prepare (fs); }
     }
 }
 
@@ -40,6 +42,8 @@ void DynamicsCore::prepare (double sampleRate) noexcept
         b.makeup.prepare (fs);
         b.mix.prepare (fs);
         b.sourceMix.prepare (fs, kSourceFadeSeconds);
+        b.colour.prepare (fs);
+        for (int c = 0; c < kMaxChannels; ++c) { b.fet[c].prepare (fs); b.opto[c].prepare (fs); }
         b.attackMs = b.releaseMs = b.rmsMs = b.effectiveReleaseMs = -1.0f;   // force time-constant recomputation
         b.onsetFastA = onePoleCoefficient (kTransientFastSeconds, fs);
         b.onsetSlowB = 1.0 - onePoleCoefficient (kTransientSlowSeconds, fs);
@@ -73,7 +77,24 @@ void DynamicsCore::resetBandState (Band& b) noexcept
         b.detState[c].reset();
         b.slowAmount[c] = 0.0;
         b.onsetFast[c] = b.onsetSlow[c] = 0.0;
+        b.fet[c].reset();
+        b.opto[c].reset();
+        b.carryDb[c] = b.carryStep[c] = 0.0;
     }
+    b.carryLeft = 0;
+}
+
+float DynamicsCore::carryGain (const Band& b, int c) noexcept
+{
+    return (float) std::pow (10.0, b.carryDb[c] / 20.0);
+}
+
+void DynamicsCore::advanceCarry (Band& b) noexcept
+{
+    if (--b.carryLeft > 0)
+        for (int c = 0; c < kMaxChannels; ++c) b.carryDb[c] -= b.carryStep[c];
+    else
+        for (int c = 0; c < kMaxChannels; ++c) b.carryDb[c] = b.carryStep[c] = 0.0;
 }
 
 bool DynamicsCore::stateIsFinite (int band) const noexcept
@@ -81,7 +102,8 @@ bool DynamicsCore::stateIsFinite (int band) const noexcept
     const auto& b = bands[band];
     for (int c = 0; c < kMaxChannels; ++c)
         if (! b.smoother[c].isFinite() || ! b.detState[c].isFinite()
-            || ! std::isfinite (b.slowAmount[c]) || ! std::isfinite (b.onsetFast[c]) || ! std::isfinite (b.onsetSlow[c]))
+            || ! std::isfinite (b.slowAmount[c]) || ! std::isfinite (b.onsetFast[c]) || ! std::isfinite (b.onsetSlow[c])
+            || ! b.fet[c].isFinite() || ! b.opto[c].isFinite())
             return false;
     return true;
 }
@@ -133,7 +155,11 @@ void DynamicsCore::applySettings() noexcept
     for (int i = 0; i < kMaxBands; ++i)
     {
         auto& b = bands[i];
-        const auto& p = settings.bands[(size_t) i];
+        // What a Precision band was running with until now (a model switch below continues from it).
+        const float wasAdaptive = b.adaptive;
+        const bool wasUp = b.expandUp;
+        // The settings the band runs with: unchanged for Precision, forced values for the models.
+        const auto p = effectiveBandSettings (settings.bands[(size_t) i]);
         b.used = ((settings.usedMask >> i) & 1u) != 0u;
 
         // The filter follows Width; the detector (below) listens to the edges as set.
@@ -190,6 +216,17 @@ void DynamicsCore::applySettings() noexcept
             b.detector.setRmsTime (p.rmsTimeMs, fs);
         }
 
+        for (int c = 0; c < kMaxChannels; ++c)
+        {
+            b.fet[c].setParameters (p.fetRatioIndex, (double) p.fetAttackUs, (double) p.fetReleaseMs,
+                                    (double) p.thresholdDb, (double) p.rangeDb);
+            b.opto[c].setParameters (p.optoLimit, (double) p.thresholdDb, (double) p.rangeDb);
+        }
+
+        // Model colour: the amount for the model in effect; a different curve fades out first.
+        const bool colourModelMatches = p.model != BandModel::Precision && b.colourModel == p.model;
+        b.colour.setTarget (colourModelMatches ? std::clamp (p.modelColourPercent * 0.01f, 0.0f, 1.0f) : 0.0f);
+
         if (b.used && ! b.active)
         {
             // Becoming used from the skipped state: fresh states (the engine clears its own via
@@ -201,6 +238,11 @@ void DynamicsCore::applySettings() noexcept
             b.makeup.snap();
             b.mix.snap();
             b.sourceMix.snap();
+            b.model = p.model;
+            b.colourModel = p.model;
+            b.colour.setTarget (p.model != BandModel::Precision ? std::clamp (p.modelColourPercent * 0.01f, 0.0f, 1.0f) : 0.0f);
+            b.colour.snap();
+            b.colourZeroRun = p.model != BandModel::Precision ? 0 : kZeroRunCap;   // Precision: never active
             b.stereo = b.pendingStereo;
             updateCoefficients (b, true);
             b.activity.setValue (0.0f);
@@ -209,9 +251,81 @@ void DynamicsCore::applySettings() noexcept
             b.started = true;
         }
 
+        if (b.active && p.model != b.model)
+            switchModel (b, p.model, wasAdaptive, wasUp);
+
         b.engaged = b.used && ! p.bypass && ! settings.bypassAll;
         updateActivityTarget (b);
     }
+}
+
+double DynamicsCore::modelReductionDb (int band, int lane) const noexcept
+{
+    const auto& b = bands[band];
+    switch (b.model)
+    {
+        case BandModel::FetClassic:  return b.fet[lane].reductionDb();
+        case BandModel::OptoLeveler: return b.opto[lane].reductionDb();
+        case BandModel::Precision:
+        default:                     return (double) b.smoother[lane].amountDb();
+    }
+}
+
+void DynamicsCore::switchModel (Band& b, BandModel to, float wasAdaptive, bool wasUp) noexcept
+{
+    // The new model continues from the reduction each lane has reached, so the gain is continuous.
+    // Where it cannot (a Precision band set to Direction Up boosts; models only cut), the gain
+    // difference is carried on the wet gain and faded out (SPEC 9.2).
+    bool carry = false;
+    for (int c = 0; c < kMaxChannels; ++c)
+    {
+        // From Precision: the reduction it last applied, which includes the adaptive-release floor.
+        // A Direction Up band was boosting, which no model can continue: the new model starts
+        // neutral and the boost is carried (below).
+        const double precisionAmount = std::max ((double) b.smoother[c].amountDb(), (double) wasAdaptive * b.slowAmount[c]);
+        const double amount = std::max (0.0, b.model == BandModel::Precision
+                                                 ? (wasUp ? 0.0 : precisionAmount)
+                                                 : (b.model == BandModel::FetClassic ? b.fet[c].reductionDb() : b.opto[c].reductionDb()));
+        // Compression gain in dB before the switch (makeup and mix are not affected by it).
+        const double before = b.model == BandModel::Precision ? (wasUp ? precisionAmount : -precisionAmount) : -amount;
+        b.fet[c].reset();
+        b.opto[c].reset();
+        switch (to)
+        {
+            case BandModel::FetClassic:  b.fet[c].prime (amount);  b.fet[c].continueRangeFrom (amount);  break;
+            case BandModel::OptoLeveler: b.opto[c].prime (amount); b.opto[c].continueRangeFrom (amount); break;
+            case BandModel::Precision:
+            default:
+                b.smoother[c].prime (b.expandUp ? 0.0f : (float) amount);   // into Up: start neutral, cut carried
+                b.slowAmount[c] = 0.0;           // the adaptive floor builds up again from here
+                break;
+        }
+
+        const double after = (to == BandModel::Precision && b.expandUp) ? 0.0 : -amount;
+        b.carryDb[c] += before - after;     // adds to a carry still running from an earlier switch
+        carry = carry || std::abs (b.carryDb[c]) > 1.0e-9;
+    }
+    if (carry)
+    {
+        b.carryLeft = std::max (1, (int) std::lround (kDirectionCarrySeconds * fs));
+        for (int c = 0; c < kMaxChannels; ++c) b.carryStep[c] = b.carryDb[c] / b.carryLeft;
+    }
+    else
+    {
+        for (int c = 0; c < kMaxChannels; ++c) b.carryDb[c] = b.carryStep[c] = 0.0;
+        b.carryLeft = 0;
+    }
+    b.model = to;
+}
+
+void DynamicsCore::setModelDiagnostics (const ModelDiagnostics& d) noexcept
+{
+    for (auto& b : bands)
+        for (int c = 0; c < kMaxChannels; ++c)
+        {
+            b.fet[c].diag = d;
+            b.opto[c].diag = d;
+        }
 }
 
 void DynamicsCore::setActivityTargets (bool shouldBeNeutral) noexcept
@@ -351,7 +465,10 @@ void DynamicsCore::computeChunk (const float* const* mainIn, int nCh,
             }
             for (int c = 0; c < nCh; ++c) minGrGain[bi][c] = lowest;
             // The detector states are not advanced while overridden; they restart cleanly.
-            for (int c = 0; c < nCh; ++c) { b.detState[c].reset(); b.smoother[c].reset(); }
+            for (int c = 0; c < nCh; ++c) { b.detState[c].reset(); b.smoother[c].reset(); b.fet[c].reset(); b.opto[c].reset(); }
+            for (int c = 0; c < kMaxChannels; ++c) b.carryDb[c] = b.carryStep[c] = 0.0;
+            b.carryLeft = 0;
+            b.colourActive = false;
             continue;
         }
 
@@ -369,74 +486,92 @@ void DynamicsCore::computeChunk (const float* const* mainIn, int nCh,
         if (listening)
             listenMidSide = b.midSide && (b.detChannels == DetectorChannels::PerChannel || b.detChannels == DetectorChannels::Max);
 
-        k = 0;
-        for (int i = 0; i < n;)
+        if (b.model == BandModel::Precision)
         {
-            const int end = segmentEnd (pos, i, n);
-            const SvfCoeffs hpC = segments[bi][k].hp, lpC = segments[bi][k].lp;
-            ++k;
-
-            for (int j = i; j < end; ++j)
+            k = 0;
+            for (int i = 0; i < n;)
             {
-                float gr[kMaxChannels] { 0.0f, 0.0f };
-                for (int c = 0; c < nCh; ++c)
-                {
-                    const float d = detectorFilter (b.detState[c], hpC, lpC, det[c][j]);
-                    gr[c] = detectorGainReduction (b.detState[c], b.detector, b.computer, d);
-                    if (listening) listenBuffer[c][j] = d;
+                const int end = segmentEnd (pos, i, n);
+                const SvfCoeffs hpC = segments[bi][k].hp, lpC = segments[bi][k].lp;
+                ++k;
 
-                    if (b.transient > 0.0f)
+                for (int j = i; j < end; ++j)
+                {
+                    float gr[kMaxChannels] { 0.0f, 0.0f };
+                    for (int c = 0; c < nCh; ++c)
                     {
-                        // Onset detector: a peak follower with a 5 ms decay against its own 30 ms
-                        // average. On a steady signal the two agree (no effect); at an onset the
-                        // fast one is ahead, and the reduction command is scaled back for it.
-                        const double a = std::abs ((double) d);
-                        b.onsetFast[c] = std::max (a, b.onsetFastA * b.onsetFast[c]);
-                        b.onsetSlow[c] += b.onsetSlowB * (b.onsetFast[c] - b.onsetSlow[c]);
-                        if (gr[c] < 0.0f && b.onsetFast[c] > 1.0e-9)
+                        const float d = detectorFilter (b.detState[c], hpC, lpC, det[c][j]);
+                        gr[c] = detectorGainReduction (b.detState[c], b.detector, b.computer, d);
+                        if (listening) listenBuffer[c][j] = d;
+
+                        if (b.transient > 0.0f)
                         {
-                            const double onset = std::clamp (1.0 - b.onsetSlow[c] / b.onsetFast[c], 0.0, 1.0);
-                            gr[c] *= (float) (1.0 - (double) b.transient * onset);
+                            // Onset detector: a peak follower with a 5 ms decay against its own 30 ms
+                            // average. On a steady signal the two agree (no effect); at an onset the
+                            // fast one is ahead, and the reduction command is scaled back for it.
+                            const double a = std::abs ((double) d);
+                            b.onsetFast[c] = std::max (a, b.onsetFastA * b.onsetFast[c]);
+                            b.onsetSlow[c] += b.onsetSlowB * (b.onsetFast[c] - b.onsetSlow[c]);
+                            if (gr[c] < 0.0f && b.onsetFast[c] > 1.0e-9)
+                            {
+                                const double onset = std::clamp (1.0 - b.onsetSlow[c] / b.onsetFast[c], 0.0, 1.0);
+                                gr[c] *= (float) (1.0 - (double) b.transient * onset);
+                            }
                         }
                     }
-                }
 
-                if (nCh == 2)
-                {
-                    const float deepest = std::min (gr[0], gr[1]);
-                    gr[0] = unlink * gr[0] + link * deepest;
-                    gr[1] = unlink * gr[1] + link * deepest;
-                }
-
-                const float a = activityBuffer[j];
-                for (int c = 0; c < nCh; ++c)
-                {
-                    float amount = b.smoother[c].tick (gr[c]);
-
-                    if (b.adaptive > 0.0f)
+                    if (nCh == 2)
                     {
-                        // Adaptive release: a slow follower of the reduction sets a floor for the
-                        // recovery. A brief peak leaves it near 0 (recovery at the set release);
-                        // sustained reduction charges it, and the last part recovers slowly.
-                        // Never more reduction than the smoothed reduction reached.
-                        const double difference = (double) amount - b.slowAmount[c];
-                        b.slowAmount[c] += (difference > 0.0 ? b.slowChargeB : b.slowB) * difference;
-                        amount = std::max (amount, (float) ((double) b.adaptive * b.slowAmount[c]));
+                        const float deepest = std::min (gr[0], gr[1]);
+                        gr[0] = unlink * gr[0] + link * deepest;
+                        gr[1] = unlink * gr[1] + link * deepest;
                     }
 
-                    // The meters and the overlap modes see the amount as a reduction in both
-                    // directions; Up applies its mirror image (a gain of 1 / that).
-                    const float gReduce = GrSmoother::gainFromAmount (amount);
-                    const float gComp = b.expandUp ? 1.0f / gReduce : gReduce;
-                    lowest[c] = std::min (lowest[c], 1.0f + a * (gReduce - 1.0f));
+                    // Test hook (SPEC 10.2 replay): on the Precision path the trace holds the smoother's
+                    // target in dB; on the FET / Opto path (below) the detector level fed to the model.
+                    if (levelTrace != nullptr)
+                        for (int c = 0; c < nCh; ++c)
+                            if (float* dst = levelTrace->data[bi][c]; dst != nullptr && levelTrace->position + j < levelTrace->capacity)
+                                dst[levelTrace->position + j] = gr[c];
 
-                    // Wet band = compression * makeup; band mix and activity scale the whole
-                    // change. With makeup 0 dB and mix 100 % this is 1 + a (gComp - 1) exactly.
-                    gainBuffer[bi][c][j] = 1.0f + (a * mixBuffer[j]) * (gComp * makeupBuffer[j] - 1.0f);
+                    const float a = activityBuffer[j];
+                    const bool carrying = b.carryLeft > 0;
+                    for (int c = 0; c < nCh; ++c)
+                    {
+                        float amount = b.smoother[c].tick (gr[c]);
+
+                        if (b.adaptive > 0.0f)
+                        {
+                            // Adaptive release: a slow follower of the reduction sets a floor for the
+                            // recovery. A brief peak leaves it near 0 (recovery at the set release);
+                            // sustained reduction charges it, and the last part recovers slowly.
+                            // Never more reduction than the smoothed reduction reached.
+                            const double difference = (double) amount - b.slowAmount[c];
+                            b.slowAmount[c] += (difference > 0.0 ? b.slowChargeB : b.slowB) * difference;
+                            amount = std::max (amount, (float) ((double) b.adaptive * b.slowAmount[c]));
+                        }
+
+                        // The meters and the overlap modes see the amount as a reduction in both
+                        // directions; Up applies its mirror image (a gain of 1 / that).
+                        const float gReduce = GrSmoother::gainFromAmount (amount);
+                        float gComp = b.expandUp ? 1.0f / gReduce : gReduce;
+                        if (carrying) gComp *= carryGain (b, c);
+                        lowest[c] = std::min (lowest[c], 1.0f + a * (gReduce - 1.0f));
+
+                        // Wet band = compression * makeup; band mix and activity scale the whole
+                        // change. With makeup 0 dB and mix 100 % this is 1 + a (gComp - 1) exactly.
+                        gainBuffer[bi][c][j] = 1.0f + (a * mixBuffer[j]) * (gComp * makeupBuffer[j] - 1.0f);
+                    }
+                    if (carrying) advanceCarry (b);
                 }
+                i = end;
             }
-            i = end;
+
         }
+        else
+            runModelChunk (b, bi, det, nCh, n, pos, link, unlink, listening, lowest);
+
+        runModelColour (b, bi, nCh, n);
 
         // Mid only / Side only: the other component of the band is left untouched.
         if (b.midSide && b.stereo != StereoMode::MidSide)
@@ -448,5 +583,113 @@ void DynamicsCore::computeChunk (const float* const* mainIn, int nCh,
 
         for (int c = 0; c < nCh; ++c) minGrGain[bi][c] = lowest[c];
     }
+}
+void DynamicsCore::runModelChunk (Band& b, int bi, const float* const* det, int nCh, int n, std::uint64_t pos,
+                                  float link, float unlink, bool listening, float* lowest) noexcept
+{
+    // FET Classic / Opto Leveler: the detector filter as for Precision, then the model's own
+    // feedback core per lane on the (linked) linear level. The Precision RMS mean square and the
+    // onset followers keep running so that a switch back to Precision continues from current state.
+    const bool fet = b.model == BandModel::FetClassic;
+    int k = 0;
+    for (int i = 0; i < n;)
+    {
+        const int end = segmentEnd (pos, i, n);
+        const SvfCoeffs hpC = segments[bi][k].hp, lpC = segments[bi][k].lp;
+        ++k;
+
+        for (int j = i; j < end; ++j)
+        {
+            float level[kMaxChannels] { 0.0f, 0.0f };
+            for (int c = 0; c < nCh; ++c)
+            {
+                const float d = detectorFilter (b.detState[c], hpC, lpC, det[c][j]);
+                b.detState[c].meanSquare += b.detector.rmsB * ((double) d * d - b.detState[c].meanSquare);
+                if (listening) listenBuffer[c][j] = d;
+
+                if (b.transient > 0.0f)
+                {
+                    const double ad = std::abs ((double) d);
+                    b.onsetFast[c] = std::max (ad, b.onsetFastA * b.onsetFast[c]);
+                    b.onsetSlow[c] += b.onsetSlowB * (b.onsetFast[c] - b.onsetSlow[c]);
+                }
+                level[c] = std::abs (d);
+            }
+
+            if (nCh == 2)
+            {
+                const float loudest = std::max (level[0], level[1]);
+                level[0] = unlink * level[0] + link * loudest;
+                level[1] = unlink * level[1] + link * loudest;
+            }
+
+            if (levelTrace != nullptr)
+                for (int c = 0; c < nCh; ++c)
+                    if (float* dst = levelTrace->data[bi][c]; dst != nullptr && levelTrace->position + j < levelTrace->capacity)
+                        dst[levelTrace->position + j] = level[c];
+
+            const float a = activityBuffer[j];
+            const bool carrying = b.carryLeft > 0;
+            for (int c = 0; c < nCh; ++c)
+            {
+                const double g = fet ? b.fet[c].tick ((double) level[c]) : b.opto[c].tick ((double) level[c]);
+                const float amount = (float) g;
+                amountBuffer[c][j] = amount;
+                const float gReduce = GrSmoother::gainFromAmount (amount);
+                lowest[c] = std::min (lowest[c], 1.0f + a * (gReduce - 1.0f));
+                const float gComp = carrying ? gReduce * carryGain (b, c) : gReduce;
+                gainBuffer[bi][c][j] = 1.0f + (a * mixBuffer[j]) * (gComp * makeupBuffer[j] - 1.0f);
+            }
+            if (carrying) advanceCarry (b);
+        }
+        i = end;
+    }
+}
+
+void DynamicsCore::runModelColour (Band& b, int bi, int nCh, int n) noexcept
+{
+    // A different curve is adopted once the amount has been exactly 0 for the neutral hold (so no
+    // delayed drive of the old curve is still to be applied), then the amount ramps in.
+    if (b.colourModel != b.model && isExactlyZero (b.colour.value()) && ! b.colour.isRamping()
+        && b.colourZeroRun >= neutralHold)
+    {
+        b.colourModel = b.model;
+        if (b.model != BandModel::Precision)
+            b.colour.setTarget (std::clamp (settings.bands[(size_t) bi].modelColourPercent * 0.01f, 0.0f, 1.0f));
+    }
+
+    const bool ramping = b.colour.isRamping();
+    const bool zero = ! ramping && isExactlyZero (b.colour.value());
+    b.colourActive = ! zero || b.colourZeroRun < neutralHold;
+    if (zero)
+    {
+        b.colourZeroRun = (int) std::min<long long> ((long long) b.colourZeroRun + n, kZeroRunCap);
+        if (b.colourActive)
+            for (int c = 0; c < nCh; ++c) std::fill (driveBuffer[bi][c], driveBuffer[bi][c] + n, 0.0f);
+        return;
+    }
+    b.colourZeroRun = 0;
+
+    for (int j = 0; j < n; ++j)
+        colourBuffer[j] = b.colour.tick();
+
+    const bool fetCurve = b.colourModel == BandModel::FetClassic;
+    const bool sameModel = b.colourModel == b.model;
+    for (int c = 0; c < nCh; ++c)
+    {
+        float* drive = driveBuffer[bi][c];
+        // Depth: the FET colour follows the reduction depth (per sample while the FET runs, the
+        // lane's current reduction while another model fades it out); the Opto colour is constant.
+        const float heldDepth = fetCurve ? fetColourDepth (modelReductionDb (bi, c)) : 1.0f;
+        for (int j = 0; j < n; ++j)
+        {
+            const float depth = fetCurve && sameModel ? fetColourDepth ((double) amountBuffer[c][j]) : heldDepth;
+            drive[j] = colourBuffer[j] * activityBuffer[j] * mixBuffer[j] * depth;
+        }
+    }
+
+    // Mid only / Side only: the idle lane gets no colour.
+    if (b.midSide && b.stereo != StereoMode::MidSide)
+        std::fill (driveBuffer[bi][b.stereo == StereoMode::Mid ? 1 : 0], driveBuffer[bi][b.stereo == StereoMode::Mid ? 1 : 0] + n, 0.0f);
 }
 } // namespace tl::dsp
