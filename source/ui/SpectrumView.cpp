@@ -980,8 +980,9 @@ void SpectrumView::hoverExit()
 
 void SpectrumView::resetPeakHover()
 {
-    const bool wasVisible = peakHover.isVisible();
+    const bool wasVisible = isPeakCalloutVisible();
     peakHover.reset();
+    calloutSuppressed = false;
     calloutBounds = {};
     if (wasVisible) repaint();
 }
@@ -1003,8 +1004,37 @@ std::optional<PeakHover::Peak> SpectrumView::findPeakNear (juce::Point<float> po
     const int first = juce::jmax (1, (int) std::ceil ((pointer.x - kPeakReachPixels - plot.getX()) / kTraceStepPixels));
     const int last = juce::jmin (n - 2, (int) std::floor ((pointer.x + kPeakReachPixels - plot.getX()) / kTraceStepPixels));
 
-    int best = -1;
-    float bestDistance = 0.0f;
+    // Frequency from the analyzer bins: the highest bin under the trace column, refined by a
+    // parabola through the dB of that bin and its two neighbours.
+    const auto& a = analyzerOut;
+    const auto refinedHz = [&] (int column)
+    {
+        const int last_bin = a.numBins() - 1;
+        const double fs = a.sampleRate();
+        const double binsPerHz = (double) (2 * last_bin) / fs;
+        const double fc = frequencyForX (plot.getX() + (float) column * kTraceStepPixels);
+        int kLo = (int) std::ceil (fc * 0.9439 * binsPerHz), kHi = (int) std::floor (fc * 1.0595 * binsPerHz);
+        if (kLo > kHi) kLo = kHi = (int) std::lround (fc * binsPerHz);
+        kLo = juce::jlimit (1, last_bin - 1, kLo);
+        kHi = juce::jlimit (kLo, last_bin - 1, kHi);
+        int k = kLo;
+        for (int b = kLo; b <= kHi; ++b)
+            if (a.binLevelDb (b) > a.binLevelDb (k)) k = b;
+
+        const double ym = (double) a.binLevelDb (k - 1), y0 = (double) a.binLevelDb (k), yp = (double) a.binLevelDb (k + 1);
+        const double denom = ym - 2.0 * y0 + yp;
+        const double delta = denom < -1.0e-9 ? juce::jlimit (-0.5, 0.5, 0.5 * (ym - yp) / denom) : 0.0;
+        return juce::jlimit (minHz, juce::jmax (minHz, juce::jmin (maxHz, fs * 0.5)), fs * ((double) k + delta) / (double) (2 * last_bin));
+    };
+
+    // Eligible peaks within reach: nearest to the pointer wins (a tie goes to the louder one). While
+    // a dwell is running and the pointer is still within its jitter radius, a candidate within the
+    // hysteresis of its identity is preferred, so a louder or similar neighbour cannot take the
+    // dwell over. A meaningful pointer move ends that preference: the nearest peak is picked afresh.
+    const bool tracking = peakHover.state() != PeakHover::State::Idle && peakHover.identityHz() > 0.0
+                       && pointer.getDistanceFrom (peakHover.anchor()) <= PeakHover::jitterPx;
+    struct Candidate { int column = -1; float distance = 0.0f; double hz = 0.0; bool sticky = false; };
+    Candidate best;
     for (int i = first; i <= last; ++i)
     {
         const float v = hoverTrace[(size_t) i];
@@ -1016,42 +1046,30 @@ std::optional<PeakHover::Peak> SpectrumView::findPeakNear (juce::Point<float> po
         for (int j = i + 1; j < n && hoverTrace[(size_t) j] <= v; ++j) rightMin = juce::jmin (rightMin, hoverTrace[(size_t) j]);
         if (v - juce::jmax (leftMin, rightMin) < kPeakProminenceDb) continue;
 
-        const float d = std::abs (plot.getX() + (float) i * kTraceStepPixels - pointer.x);
-        if (best < 0 || v > hoverTrace[(size_t) best] + 0.01f || (std::abs (v - hoverTrace[(size_t) best]) <= 0.01f && d < bestDistance))
+        Candidate c;
+        c.column = i;
+        c.distance = std::abs (plot.getX() + (float) i * kTraceStepPixels - pointer.x);
+        c.hz = refinedHz (i);
+        c.sticky = tracking && std::abs (std::log2 (c.hz / peakHover.identityHz())) <= PeakHover::hysteresisOctaves;
+
+        bool better = best.column < 0;
+        if (! better)
         {
-            best = i;
-            bestDistance = d;
+            if (c.sticky != best.sticky) better = c.sticky;
+            else if (std::abs (c.distance - best.distance) > 0.01f) better = c.distance < best.distance;
+            else better = v > hoverTrace[(size_t) best.column];
         }
+        if (better) best = c;
     }
-    if (best < 0) return std::nullopt;
+    if (best.column < 0) return std::nullopt;
 
-    // Frequency from the analyzer bins: the highest bin under the trace column, refined by a
-    // parabola through the dB of that bin and its two neighbours.
-    const auto& a = analyzerOut;
-    const int last_bin = a.numBins() - 1;
-    const double fs = a.sampleRate();
-    const double binsPerHz = (double) (2 * last_bin) / fs;
-    const double fc = frequencyForX (plot.getX() + (float) best * kTraceStepPixels);
-    int kLo = (int) std::ceil (fc * 0.9439 * binsPerHz), kHi = (int) std::floor (fc * 1.0595 * binsPerHz);
-    if (kLo > kHi) kLo = kHi = (int) std::lround (fc * binsPerHz);
-    kLo = juce::jlimit (1, last_bin - 1, kLo);
-    kHi = juce::jlimit (kLo, last_bin - 1, kHi);
-    int k = kLo;
-    for (int b = kLo; b <= kHi; ++b)
-        if (a.binLevelDb (b) > a.binLevelDb (k)) k = b;
-
-    const double ym = (double) a.binLevelDb (k - 1), y0 = (double) a.binLevelDb (k), yp = (double) a.binLevelDb (k + 1);
-    const double denom = ym - 2.0 * y0 + yp;
-    const double delta = denom < -1.0e-9 ? juce::jlimit (-0.5, 0.5, 0.5 * (ym - yp) / denom) : 0.0;
-    const double hz = juce::jlimit (minHz, juce::jmin (maxHz, fs * 0.5), fs * ((double) k + delta) / (double) (2 * last_bin));
-
-    return PeakHover::Peak { hz, hoverTrace[(size_t) best] };
+    return PeakHover::Peak { best.hz, hoverTrace[(size_t) best.column] };
 }
 
 void SpectrumView::updatePeakHover()
 {
     const auto plot = plotBounds();
-    const bool wasVisible = peakHover.isVisible();
+    const bool wasShown = isPeakCalloutVisible();
 
     std::optional<juce::Point<float>> pointer = hoverPos;
     if (pointer.has_value())
@@ -1075,17 +1093,22 @@ void SpectrumView::updatePeakHover()
         const double t = (double) (xForFrequency (hz) - plot.getX()) / (double) kTraceStepPixels;
         const size_t idx = (size_t) juce::jlimit (0, (int) hoverTrace.size() - 1, (int) std::lround (t));
         calloutLabel = fmt::toText (fmt::Unit::Hz, hz);
-        layoutCallout (plot, xForFrequency (hz), yForLevelDb ((double) hoverTrace[idx]));
-        repaint();
+        calloutSuppressed = ! layoutCallout (plot, xForFrequency (hz), yForLevelDb ((double) hoverTrace[idx]));
+        if (calloutSuppressed) calloutBounds = {};
+        if (calloutSuppressed ? wasShown : true) repaint();
     }
-    else if (wasVisible)
+    else
     {
-        calloutBounds = {};
-        repaint();
+        calloutSuppressed = false;
+        if (wasShown)
+        {
+            calloutBounds = {};
+            repaint();
+        }
     }
 }
 
-void SpectrumView::layoutCallout (juce::Rectangle<float> plot, float peakX, float peakY)
+bool SpectrumView::layoutCallout (juce::Rectangle<float> plot, float peakX, float peakY)
 {
     const auto font = theme::mono (11.0f);
     const float textW = theme::textWidth (font, calloutLabel) + 6.0f, textH = 15.0f;
@@ -1095,10 +1118,10 @@ void SpectrumView::layoutCallout (juce::Rectangle<float> plot, float peakX, floa
 
     // Candidate placements, preferred first: up-right (as in the reference), then the flips.
     struct Layout { juce::Point<float> end; juce::Rectangle<float> text; juce::Rectangle<float> all; };
-    const auto make = [&] (float sx, float sy)
+    const auto make = [&] (float sx, float sy, float scale)
     {
         Layout l;
-        l.end = { diamond.x + sx * kLeaderDx, diamond.y + sy * kLeaderDy };
+        l.end = { diamond.x + sx * kLeaderDx * scale, diamond.y + sy * kLeaderDy * scale };
         const float cy = l.end.y + sy * 2.0f;
         l.text = sx > 0.0f ? juce::Rectangle<float> (l.end.x + 3.0f, cy - textH * 0.5f, textW, textH)
                            : juce::Rectangle<float> (l.end.x - 3.0f - textW, cy - textH * 0.5f, textW, textH);
@@ -1118,31 +1141,32 @@ void SpectrumView::layoutCallout (juce::Rectangle<float> plot, float peakX, floa
         return false;
     };
 
-    const std::array<Layout, 4> options { make (1.0f, -1.0f), make (-1.0f, -1.0f), make (1.0f, 1.0f), make (-1.0f, 1.0f) };
+    // Try the four diagonals at growing leader lengths; only a layout fully inside the plot and
+    // clear of every used band's dot and arrow is accepted. None: nothing is drawn this update.
     const Layout* chosen = nullptr;
-    for (int pass = 0; pass < 2 && chosen == nullptr; ++pass)
-        for (const auto& l : options)
-            if (plot.contains (l.all) && (pass == 1 || ! collides (l))) { chosen = &l; break; }
-    Layout fallback = chosen != nullptr ? *chosen : options[0];
+    std::array<Layout, 12> options;
+    size_t count = 0;
+    for (const float scale : { 1.0f, 1.6f, 2.4f })
+        for (const auto& [sx, sy] : { std::pair { 1.0f, -1.0f }, std::pair { -1.0f, -1.0f }, std::pair { 1.0f, 1.0f }, std::pair { -1.0f, 1.0f } })
+            options[count++] = make (sx, sy, scale);
+    for (const auto& l : options)
+        if (plot.contains (l.all) && ! collides (l)) { chosen = &l; break; }
     if (chosen == nullptr)
     {
-        // No flip fits (a very small plot): slide the text into the plot.
-        fallback.text.setPosition (juce::jlimit (plot.getX(), juce::jmax (plot.getX(), plot.getRight() - textW), fallback.text.getX()),
-                                   juce::jlimit (plot.getY(), juce::jmax (plot.getY(), plot.getBottom() - textH), fallback.text.getY()));
-        fallback.all = fallback.text.getUnion (juce::Rectangle<float> (diamond.x - kDiamondHalf, diamond.y - kDiamondHalf, 2.0f * kDiamondHalf, 2.0f * kDiamondHalf));
-        fallback.end = { juce::jlimit (fallback.text.getX(), fallback.text.getRight(), fallback.end.x), fallback.text.getCentreY() };
-        fallback.all = fallback.all.getUnion (juce::Rectangle<float> (fallback.end.x, fallback.end.y, 0.0f, 0.0f).expanded (0.5f)).getIntersection (plot);
+        calloutBounds = {};
+        return false;
     }
 
     calloutDiamond = diamond;
-    calloutLeaderEnd = fallback.end;
-    calloutText = fallback.text;
-    calloutBounds = fallback.all;
+    calloutLeaderEnd = chosen->end;
+    calloutText = chosen->text;
+    calloutBounds = chosen->all;
+    return true;
 }
 
 void SpectrumView::drawPeakCallout (juce::Graphics& g) const
 {
-    if (! peakHover.isVisible() || calloutBounds.isEmpty()) return;
+    if (! isPeakCalloutVisible() || calloutBounds.isEmpty()) return;
 
     const auto ink = theme::spectrumCallout;
     // Leader: from the diamond's corner to the text.

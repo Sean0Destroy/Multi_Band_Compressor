@@ -37,8 +37,12 @@ public:
 
     State state() const noexcept { return currentState; }
     bool isVisible() const noexcept { return currentState == State::Visible; }
-    /** The peak the dwell is on (Pending and Visible); its frequency stays fixed until a reset. */
-    const Peak& target() const noexcept { return targetPeak; }
+    /** The current measurement of the peak the dwell is on (Pending and Visible): it follows the
+        peak while it stays within `hysteresisOctaves` of the identity. */
+    const Peak& target() const noexcept { return measured; }
+    /** The frequency the dwell began on; the identity test compares against this, never against
+        the last measurement, so a chain of small moves cannot drag the target away. */
+    double identityHz() const noexcept { return identity; }
     juce::Point<float> anchor() const noexcept { return anchorPoint; }
 
 private:
@@ -47,6 +51,7 @@ private:
     State currentState = State::Idle;
     juce::Point<float> anchorPoint;
     double startMs = 0.0;
-    Peak targetPeak;
+    Peak measured;
+    double identity = 0.0;
 };
 } // namespace tl::ui

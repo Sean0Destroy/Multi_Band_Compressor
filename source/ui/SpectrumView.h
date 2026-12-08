@@ -98,10 +98,13 @@ public:
     void updatePeakHover();
     /** Hides the call-out and demands a fresh full second: tab change, resize / scale, close. */
     void resetPeakHover();
-    bool isPeakCalloutVisible() const noexcept { return peakHover.isVisible(); }
-    double getPeakCalloutHz() const noexcept { return peakHover.isVisible() ? peakHover.target().hz : 0.0; }
+    /** True while a call-out is on screen: the dwell is complete and a collision-free placement exists. */
+    bool isPeakCalloutVisible() const noexcept { return peakHover.isVisible() && ! calloutSuppressed; }
+    /** The dwell is complete but no placement is clear of the handles and the plot edge: nothing is drawn. */
+    bool isPeakCalloutSuppressed() const noexcept { return peakHover.isVisible() && calloutSuppressed; }
+    double getPeakCalloutHz() const noexcept { return isPeakCalloutVisible() ? peakHover.target().hz : 0.0; }
     /** Text, leader and diamond together, inside plotBounds(); empty while hidden. */
-    juce::Rectangle<float> getPeakCalloutBounds() const noexcept { return peakHover.isVisible() ? calloutBounds : juce::Rectangle<float>(); }
+    juce::Rectangle<float> getPeakCalloutBounds() const noexcept { return isPeakCalloutVisible() ? calloutBounds : juce::Rectangle<float>(); }
     /** Tests only: the output analyzer, to feed known signals without the audio FIFO. */
     analysis::SpectrumAnalyzer& outputAnalyzerForTesting() noexcept { return analyzerOut; }
     /** Band editing has priority: a pointer on a band's handles (dot, Range arrow, edges) never
@@ -179,7 +182,7 @@ private:
     void drawPeakCallout (juce::Graphics&) const;
     void fillTrace (const analysis::SpectrumAnalyzer&, juce::Rectangle<float> plot, std::vector<float>& dbOut) const;
     std::optional<PeakHover::Peak> findPeakNear (juce::Point<float> pointer, juce::Rectangle<float> plot);
-    void layoutCallout (juce::Rectangle<float> plot, float peakX, float peakY);
+    bool layoutCallout (juce::Rectangle<float> plot, float peakX, float peakY);
 
     PluginProcessor& processor;
     std::array<BandParams, schema::kActiveSlots> params {};
@@ -206,6 +209,7 @@ private:
     juce::Rectangle<float> calloutBounds, calloutText;
     juce::Point<float> calloutDiamond, calloutLeaderEnd;
     juce::String calloutLabel;
+    bool calloutSuppressed = false;
 
     // Reused by paint (message thread only), so nothing is allocated per frame once warmed up.
     mutable std::vector<float> paintTrace;

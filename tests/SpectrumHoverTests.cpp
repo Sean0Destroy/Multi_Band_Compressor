@@ -7,6 +7,7 @@
 #include <memory>
 #include <vector>
 
+#include "ParameterSchema.h"
 #include "ui/PeakHover.h"
 #include "ui/PluginEditor.h"
 
@@ -89,17 +90,76 @@ TEST_CASE ("PeakHover: dwell boundary, jitter from the anchor, reset", "[ui][spe
         h.update (juce::Point<float> (100.0f, 50.0f), 1100.0, std::nullopt);
         CHECK (h.state() == ui::PeakHover::State::Idle);
     }
-    SECTION ("hysteresis: within 1/6 octave keeps the target, beyond it starts over")
+    SECTION ("hysteresis: within 1/6 octave keeps the dwell and follows the peak, beyond it starts over")
     {
         h.update (juce::Point<float> (100.0f, 50.0f), 1100.0, ui::PeakHover::Peak { 1000.0 * std::pow (2.0, 0.15), -20.0f });
         CHECK (h.isVisible());
-        CHECK_THAT (h.target().hz, WithinRel (1000.0, 1.0e-9));   // the label does not jump around
+        CHECK_THAT (h.target().hz, WithinRel (1000.0 * std::pow (2.0, 0.15), 1.0e-9));   // the current measurement
+        CHECK_THAT (h.identityHz(), WithinRel (1000.0, 1.0e-9));                          // the identity stays
         h.update (juce::Point<float> (100.0f, 50.0f), 1200.0, ui::PeakHover::Peak { 1000.0 * std::pow (2.0, 0.2), -20.0f });
         CHECK (h.state() == ui::PeakHover::State::Pending);
         h.update (juce::Point<float> (100.0f, 50.0f), 2199.0, ui::PeakHover::Peak { 1000.0 * std::pow (2.0, 0.2), -20.0f });
         CHECK_FALSE (h.isVisible());
         h.update (juce::Point<float> (100.0f, 50.0f), 2200.0, ui::PeakHover::Peak { 1000.0 * std::pow (2.0, 0.2), -20.0f });
         CHECK (h.isVisible());
+    }
+}
+
+TEST_CASE ("PeakHover: a moving peak updates the measurement, the identity stays", "[ui][spectrum][hover][peakhover]")
+{
+    const juce::Point<float> p (100.0f, 50.0f);
+
+    SECTION ("1000 Hz to 1050 Hz while pending and visible")
+    {
+        ui::PeakHover h;
+        h.update (p, 0.0, ui::PeakHover::Peak { 1000.0, -20.0f });
+        h.update (p, 500.0, ui::PeakHover::Peak { 1050.0, -18.0f });
+        CHECK (h.state() == ui::PeakHover::State::Pending);
+        CHECK_THAT (h.target().hz, WithinRel (1050.0, 1.0e-12));
+        CHECK (h.target().db == -18.0f);
+        h.update (p, 1000.0, ui::PeakHover::Peak { 1060.0, -19.0f });
+        CHECK (h.isVisible());
+        CHECK_THAT (h.target().hz, WithinRel (1060.0, 1.0e-12));
+        CHECK_THAT (h.identityHz(), WithinRel (1000.0, 1.0e-12));
+    }
+    SECTION ("a chain of small moves cannot carry the target past 1/6 octave from where it began")
+    {
+        ui::PeakHover h;
+        double hz = 1000.0;
+        h.update (p, 0.0, ui::PeakHover::Peak { hz, -20.0f });
+        for (int i = 1; i <= 3; ++i)          // each step 0.06 oct; 0.18 total > 1/6
+        {
+            hz *= std::pow (2.0, 0.06);
+            h.update (p, 100.0 * i, ui::PeakHover::Peak { hz, -20.0f });
+            if (i < 3) CHECK_THAT (h.identityHz(), WithinRel (1000.0, 1.0e-12));
+        }
+        CHECK (h.state() == ui::PeakHover::State::Pending);
+        CHECK_THAT (h.identityHz(), WithinRel (hz, 1.0e-12));   // a fresh dwell began at step 3
+        h.update (p, 1299.0, ui::PeakHover::Peak { hz, -20.0f });
+        CHECK_FALSE (h.isVisible());                            // 1000 ms from step 3 (t = 300) is t = 1300
+        h.update (p, 1300.0, ui::PeakHover::Peak { hz, -20.0f });
+        CHECK (h.isVisible());
+    }
+    SECTION ("target loss and invalid data reset")
+    {
+        ui::PeakHover h;
+        h.update (p, 0.0, ui::PeakHover::Peak { 1000.0, -20.0f });
+        h.update (p, 1000.0, ui::PeakHover::Peak { 1000.0, -20.0f });
+        REQUIRE (h.isVisible());
+        h.update (p, 1100.0, std::nullopt);
+        CHECK (h.state() == ui::PeakHover::State::Idle);
+        CHECK_FALSE (h.isVisible());
+
+        h.update (p, 1200.0, ui::PeakHover::Peak { 1000.0, -20.0f });
+        REQUIRE (h.state() == ui::PeakHover::State::Pending);
+        h.update (p, 1300.0, ui::PeakHover::Peak { std::nan (""), -20.0f });
+        CHECK (h.state() == ui::PeakHover::State::Idle);
+        h.update (p, 1400.0, ui::PeakHover::Peak { 1000.0, -20.0f });
+        h.update (p, 1500.0, ui::PeakHover::Peak { 1000.0, std::nanf ("") });
+        CHECK (h.state() == ui::PeakHover::State::Idle);
+        h.update (p, 1600.0, ui::PeakHover::Peak { 1000.0, -20.0f });
+        h.update (p, std::nan (""), ui::PeakHover::Peak { 1000.0, -20.0f });
+        CHECK (h.state() == ui::PeakHover::State::Idle);
     }
 }
 
@@ -336,11 +396,13 @@ TEST_CASE ("Spectrum hover: a peak that moves a little keeps the target, a far o
     REQUIRE (v.isPeakCalloutVisible());
     const double before = v.getPeakCalloutHz();
 
-    r.feed ({ { 1000.0 * std::pow (2.0, 0.1), 0.5 } });   // 0.1 octave: about 6 px at this scale
+    const double moved = 1000.0 * std::pow (2.0, 0.1);
+    r.feed ({ { moved, 0.5 } });   // 0.1 octave: about 6 px at this scale
     r.nowMs += 10.0;
     v.updatePeakHover();
     CHECK (v.isPeakCalloutVisible());
-    CHECK_THAT (v.getPeakCalloutHz(), WithinRel (before, 1.0e-9));
+    CHECK (v.getPeakCalloutHz() != before);                      // follows the peak, no stale frequency
+    CHECK_THAT (v.getPeakCalloutHz(), WithinRel (moved, 0.03));
 
     r.feed ({ { 1000.0 * std::pow (2.0, 0.3), 0.5 } });   // beyond 1/6 octave
     r.nowMs += 10.0;
@@ -491,4 +553,338 @@ TEST_CASE ("Spectrum hover: the editor resets it on tab change, resize, scale ch
         REQUIRE (r.editor != nullptr);
         CHECK_FALSE (r.editor->getSpectrum().isPeakCalloutVisible());
     }
+}
+
+TEST_CASE ("Spectrum hover: a moving peak is followed within the hysteresis, a chain of moves is not", "[ui][spectrum][hover]")
+{
+    HoverRig r;
+    auto& v = r.view();
+    r.feed ({ { 1000.0, 0.5 } });
+    const auto p = r.at (1000.0);
+    v.hoverAt (p);
+    r.nowMs += 500.0;
+    v.updatePeakHover();
+
+    const double moved = 1050.0;                       // 0.07 octave
+    r.feed ({ { moved, 0.5 } });
+    r.nowMs += 500.0;
+    v.updatePeakHover();
+    REQUIRE (v.isPeakCalloutVisible());
+    CHECK_THAT (v.getPeakCalloutHz(), WithinRel (moved, 0.03));
+    CHECK (v.getPeakCalloutHz() > 1020.0);             // not the stale 1000 Hz
+
+    // Chain: 1050 -> 1100 -> 1150 Hz; 1150 is 0.2 octave from where the dwell began.
+    for (double hz : { 1100.0, 1150.0 })
+    {
+        r.feed ({ { hz, 0.5 } });
+        r.nowMs += 10.0;
+        v.updatePeakHover();
+    }
+    CHECK_FALSE (v.isPeakCalloutVisible());            // beyond 1/6 octave: a fresh, hidden dwell
+}
+
+TEST_CASE ("Spectrum hover: losing the peak or invalid data hides the call-out", "[ui][spectrum][hover]")
+{
+    HoverRig r;
+    auto& v = r.view();
+    r.feed ({ { 1000.0, 0.5 } });
+    v.hoverAt (r.at (1000.0));
+    r.nowMs += 1000.0;
+    v.updatePeakHover();
+    REQUIRE (v.isPeakCalloutVisible());
+
+    SECTION ("silence")
+    {
+        r.feed ({});
+        r.nowMs += 10.0;
+        v.updatePeakHover();
+        CHECK_FALSE (v.isPeakCalloutVisible());
+        CHECK (v.getPeakCalloutBounds().isEmpty());
+        CHECK_FALSE (v.isPeakCalloutSuppressed());
+        // The peak returns: a fresh full second is needed.
+        r.feed ({ { 1000.0, 0.5 } });
+        r.nowMs += 10.0;
+        v.updatePeakHover();
+        CHECK_FALSE (v.isPeakCalloutVisible());
+        r.nowMs += 1000.0;
+        v.updatePeakHover();
+        CHECK (v.isPeakCalloutVisible());
+    }
+    SECTION ("NaN data")
+    {
+        auto& a = v.outputAnalyzerForTesting();
+        a.reset();
+        std::vector<float> block (8192, std::nanf (""));
+        a.push (block.data(), (int) block.size());
+        a.compute (1000.0f);
+        r.nowMs += 10.0;
+        v.updatePeakHover();
+        CHECK_FALSE (v.isPeakCalloutVisible());
+        r.nowMs += 5000.0;
+        v.updatePeakHover();
+        CHECK_FALSE (v.isPeakCalloutVisible());
+    }
+}
+
+TEST_CASE ("Spectrum hover: the nearest peak under the pointer is picked and is not stolen", "[ui][spectrum][hover]")
+{
+    HoverRig r;
+    auto& v = r.view();
+    // 1000 Hz (weak) and 1320 Hz (loud): 0.4 octave apart, both within the 24 px reach of a
+    // pointer between them, each a separate local maximum with > 6 dB prominence.
+    const double weak = 1000.0, loud = 1320.0;
+    r.feed ({ { weak, 0.05 }, { loud, 0.5 } });
+
+    const float xw = v.xForFrequency (weak), xl = v.xForFrequency (loud);
+    const float px = xw + 13.0f;                      // nearer to the weak peak
+    REQUIRE (std::abs (px - xl) > std::abs (px - xw));
+    REQUIRE (std::abs (px - xl) <= 24.0f);
+    const juce::Point<float> p (px, v.plotBounds().getCentreY());
+
+    v.hoverAt (p);
+    r.nowMs += 500.0;
+    v.updatePeakHover();
+    // Repeated updates through the dwell with fresh (identical) data: the louder peak never takes it.
+    for (int i = 0; i < 4; ++i)
+    {
+        r.feed ({ { weak, 0.05 }, { loud, 0.5 } });
+        r.nowMs += 100.0;
+        v.updatePeakHover();
+        CHECK_FALSE (v.isPeakCalloutVisible());
+    }
+    r.nowMs += 100.0;
+    v.updatePeakHover();
+    REQUIRE (v.isPeakCalloutVisible());
+    CHECK_THAT (v.getPeakCalloutHz(), WithinRel (weak, 0.03));
+
+    // A meaningful move (past the 6 px jitter) towards the loud peak ends the dwell, and the
+    // preference for the old target with it: the nearest peak is picked afresh.
+    const juce::Point<float> q (xw + 19.5f, p.y);      // both peaks within reach (the weak one's trace column
+                                                       // sits ~4 px below xw), the loud one nearer
+    REQUIRE (std::abs (q.x - xl) < std::abs (q.x - xw));
+    REQUIRE (std::abs (q.x - xw) <= 24.0f);
+    REQUIRE (q.getDistanceFrom (p) > 6.0f);
+    v.hoverAt (q);
+    CHECK_FALSE (v.isPeakCalloutVisible());
+    r.nowMs += 1000.0;
+    v.updatePeakHover();
+    REQUIRE (v.isPeakCalloutVisible());
+    CHECK_THAT (v.getPeakCalloutHz(), WithinRel (loud, 0.03));
+}
+
+TEST_CASE ("Spectrum hover: broadband material does not restart the dwell endlessly", "[ui][spectrum][hover]")
+{
+    HoverRig r;
+    auto& v = r.view();
+    auto& a = v.outputAnalyzerForTesting();
+    juce::Random rng (42);
+
+    // A -6 dBFS tone at 1 kHz over quiet noise: the tone is a clear peak (well over 6 dB above
+    // the 1/6-octave-averaged noise), the noise itself is not. New noise each step, 100 ms steps.
+    const auto refresh = [&]
+    {
+        a.reset();
+        std::vector<float> block (8192);
+        for (size_t i = 0; i < block.size(); ++i)
+            block[i] = (float) (0.3 * std::sin (juce::MathConstants<double>::twoPi * 1000.0 * (double) i / kFs)) + 0.01f * (rng.nextFloat() * 2.0f - 1.0f);
+        a.push (block.data(), (int) block.size());
+        a.compute (1000.0f);
+    };
+
+    refresh();
+    v.hoverAt (r.at (1000.0));
+    for (int i = 0; i < 10; ++i)
+    {
+        r.nowMs += 100.0;
+        refresh();
+        v.updatePeakHover();
+        if (i < 9) CHECK_FALSE (v.isPeakCalloutVisible());
+    }
+    // t = 1000 ms exactly: the tone reveals (deterministic for this seed; the tone dominates the noise).
+    REQUIRE (v.isPeakCalloutVisible());
+    CHECK_THAT (v.getPeakCalloutHz(), WithinRel (1000.0, 0.03));
+
+    // Pure noise (no tone) at a spot with no qualifying peak stays hidden with no flicker.
+    HoverRig q;
+    auto& nv = q.view();
+    auto& na = nv.outputAnalyzerForTesting();
+    nv.hoverAt (q.at (8000.0));
+    for (int i = 0; i < 15; ++i)
+    {
+        na.reset();
+        std::vector<float> block (16384);
+        for (auto& s : block) s = 0.2f * (rng.nextFloat() * 2.0f - 1.0f);
+        na.push (block.data(), (int) block.size());
+        na.compute (1000.0f);
+        q.nowMs += 100.0;
+        nv.updatePeakHover();
+        CHECK_FALSE (nv.isPeakCalloutVisible());
+    }
+}
+
+TEST_CASE ("Spectrum hover: a crowded layout never overlaps a handle; otherwise it is suppressed", "[ui][spectrum][hover]")
+{
+    HoverRig r;
+    auto& v = r.view();
+    r.proc.getBandSlots().createBand();
+    r.proc.getBandSlots().createBand();
+    r.proc.getBandSlots().createBand();
+    r.editor->refreshFromProcessor();
+    const auto plot = v.plotBounds();
+
+    const auto checkClear = [&]
+    {
+        const auto b = v.getPeakCalloutBounds();
+        CHECK (plot.contains (b));
+        for (int slot = 1; slot <= 3; ++slot)
+        {
+            CHECK_FALSE (b.intersects (juce::Rectangle<float> (14.0f, 14.0f).withCentre (v.dotPosition (slot))));
+            CHECK_FALSE (b.intersects (juce::Rectangle<float> (20.0f, 18.0f).withCentre (v.arrowPosition (slot))));
+        }
+    };
+
+    // Tones under every band's dot and arrow, and near the plot corners and edges.
+    for (double hz : { 50.0, 200.0, 700.0, 1000.0, 3000.0, 12000.0, 19000.0 })
+    {
+        INFO ("tone " << hz);
+        r.feed ({ { hz, 0.5 } });
+        for (float dy : { -60.0f, 0.0f, 60.0f })
+        {
+            v.hoverExit();
+            v.hoverAt (r.at (hz, dy));
+            r.nowMs += 1000.0;
+            v.updatePeakHover();
+            if (v.isPeakCalloutVisible())
+            {
+                CHECK_FALSE (v.isPeakCalloutSuppressed());
+                CHECK_FALSE (v.getPeakCalloutBounds().isEmpty());
+                checkClear();
+            }
+            else
+            {
+                CHECK (v.getPeakCalloutBounds().isEmpty());
+                CHECK (v.getPeakCalloutHz() == 0.0);
+            }
+        }
+    }
+    CHECK (v.getNumChildComponents() == 0);
+}
+
+TEST_CASE ("Spectrum hover: a plot too small for any placement suppresses the call-out", "[ui][spectrum][hover]")
+{
+    HoverRig r;
+    auto& v = r.view();
+    r.feed ({ { 1000.0, 0.5 } });
+    v.hoverAt (r.at (1000.0));
+    r.nowMs += 1000.0;
+    v.updatePeakHover();
+    REQUIRE (v.isPeakCalloutVisible());
+
+    v.setSize (300, 60);                       // no room for text and leader
+    INFO ("plot " << v.plotBounds().toString());
+    v.hoverAt (r.at (1000.0));
+    r.nowMs += 1000.0;
+    v.updatePeakHover();
+    CHECK (v.isPeakCalloutSuppressed());      // dwell complete, but nothing fits: not drawn
+    CHECK_FALSE (v.isPeakCalloutVisible());
+    CHECK (v.getPeakCalloutBounds().isEmpty());
+    CHECK (v.getNumChildComponents() == 0);
+}
+
+// Regression for the removed collision-allowing fallback: a handle sits level with the peak on each
+// side, so all four base placements (leader scale 1, the only ones the old code tried) collide with
+// a handle. The old code then took the first in-plot one anyway; now a clear placement is found
+// further out or the call-out is suppressed.
+TEST_CASE ("Spectrum hover: handles beside the peak force the old fallback; no overlap now", "[ui][spectrum][hover]")
+{
+    HoverRig r;
+    auto& v = r.view();
+    constexpr double tone = 1000.0;
+    r.feed ({ { tone, 0.5 } });
+
+    // Where the diamond lands with no bands: the up-right placement puts it at the lower-left
+    // corner of the call-out bounds; the bounds' width gives the text width.
+    v.hoverAt (r.at (tone));
+    r.nowMs += 1000.0;
+    v.updatePeakHover();
+    REQUIRE (v.isPeakCalloutVisible());
+    const auto free = v.getPeakCalloutBounds();
+    const juce::Point<float> diamond { free.getX() + 4.5f, free.getBottom() - 4.5f };
+    const float textW = free.getWidth() - 18.5f;
+    v.hoverExit();
+
+    // Two narrow bands centred a quarter octave either side, Makeup raised until each dot is level
+    // with the diamond.
+    auto& slots = r.proc.getBandSlots();
+    slots.createBand();
+    slots.createBand();
+    const auto setPlain = [&] (int slot, const char* suffix, float value)
+    {
+        auto* prm = r.proc.getState().getParameter (schema::bandParamId (slot, suffix));
+        REQUIRE (prm != nullptr);
+        prm->setValueNotifyingHost (prm->convertTo0to1 (value));
+    };
+    const double centres[2] { tone * std::pow (2.0, 0.25), tone * std::pow (2.0, -0.25) };
+    for (int slot = 1; slot <= 2; ++slot)
+    {
+        const double c = centres[slot - 1];
+        // Edges first in an order the slot accepts (low below high at every step).
+        setPlain (slot, schema::band::fHi, (float) (c * std::pow (2.0, 0.08)));
+        setPlain (slot, schema::band::fLo, (float) (c * std::pow (2.0, -0.08)));
+        setPlain (slot, schema::band::fHi, (float) (c * std::pow (2.0, 0.08)));
+    }
+    for (int slot = 1; slot <= 2; ++slot)
+    {
+        bool level = false;
+        for (float makeup = 0.0f; makeup <= 24.0f && ! level; makeup += 0.25f)
+        {
+            setPlain (slot, schema::band::makeup, makeup);
+            r.editor->refreshFromProcessor();
+            level = std::abs (v.dotPosition (slot).y - diamond.y) <= 3.0f;
+        }
+        INFO ("slot " << slot << " dot " << v.dotPosition (slot).toString() << " diamond " << diamond.toString());
+        REQUIRE (level);
+    }
+
+    // Precondition: every placement the old code tried is out of the plot or collides.
+    const auto plot = v.plotBounds();
+    const auto hitsHandle = [&] (juce::Rectangle<float> all)
+    {
+        for (int slot = 1; slot <= 2; ++slot)
+            if (all.expanded (3.0f).intersects (juce::Rectangle<float> (20.0f, 20.0f).withCentre (v.dotPosition (slot)))
+                || all.expanded (3.0f).intersects (juce::Rectangle<float> (20.0f, 18.0f).withCentre (v.arrowPosition (slot))))
+                return true;
+        return false;
+    };
+    for (float sx : { 1.0f, -1.0f })
+        for (float sy : { -1.0f, 1.0f })
+        {
+            const juce::Point<float> end { diamond.x + sx * 11.0f, diamond.y + sy * 13.0f };
+            const float cy = end.y + sy * 2.0f;
+            const auto text = sx > 0.0f ? juce::Rectangle<float> (end.x + 3.0f, cy - 7.5f, textW, 15.0f)
+                                        : juce::Rectangle<float> (end.x - 3.0f - textW, cy - 7.5f, textW, 15.0f);
+            const auto all = text.getUnion (juce::Rectangle<float> (9.0f, 9.0f).withCentre (diamond));
+            INFO ("base placement " << sx << "," << sy << " " << all.toString());
+            CHECK ((! plot.contains (all) || hitsHandle (all)));
+        }
+
+    // Each editor refresh without audio feeds silence: the same tone again, then the pointer on
+    // the peak (not on a handle).
+    r.feed ({ { tone, 0.5 } });
+    v.hoverAt (r.at (tone));
+    r.nowMs += 1000.0;
+    v.updatePeakHover();
+    CHECK ((v.isPeakCalloutVisible() || v.isPeakCalloutSuppressed()));   // the dwell completed
+    if (v.isPeakCalloutVisible())
+    {
+        const auto b = v.getPeakCalloutBounds();
+        INFO ("call-out " << b.toString());
+        CHECK (plot.contains (b));
+        CHECK_FALSE (hitsHandle (b));
+    }
+    else
+    {
+        CHECK (v.getPeakCalloutBounds().isEmpty());
+    }
+    CHECK (v.getNumChildComponents() == 0);
 }
