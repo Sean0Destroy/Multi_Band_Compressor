@@ -3,7 +3,7 @@
 // Synthetic stand-ins for the six SPEC sources, each rendered through bypass, Precision, FET Classic
 // and Opto Leveler with the same band layout and thresholds, auto-gain off. Every processed render
 // is written uncompensated and level-matched (one static gain so its RMS equals the bypass render's).
-// Output: 32-bit float WAV, 48 kHz, stereo, plus manifest.csv. Synthetic material only: real
+// Sources are set to -12 dBFS peak. Output: 32-bit float WAV, 48 kHz, stereo, plus manifest.csv. Synthetic material only: real
 // recordings are the owner's to supply (HANDOFF.md).
 
 #include <catch2/catch_test_macros.hpp>
@@ -251,7 +251,10 @@ TEST_CASE ("M3-A listening kit render", "[.m3a-render]")
     const char* models[] { "precision", "fet_classic", "opto_leveler" };
     for (auto* source : { "palm_muted_guitar", "double_kick", "snare", "bass", "ambient", "dense_mix" })
     {
-        const auto src = makeSource (source);
+        // Every source at -12 dBFS peak, so the level-matched renders (whose peaks rise above the
+        // bypass peak where transients pass the attack) stay below full scale.
+        auto src = makeSource (source);
+        src.applyGain ((float) (std::pow (10.0, -12.0 / 20.0) / peak (src)));
         const auto thr = thresholdsFor (src);
         const std::string thrText = std::to_string ((int) std::lround (thr[0])) + "/" + std::to_string ((int) std::lround (thr[1])) + "/"
                                     + std::to_string ((int) std::lround (thr[2]));
