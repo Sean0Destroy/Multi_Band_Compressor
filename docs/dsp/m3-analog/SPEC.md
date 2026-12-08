@@ -482,3 +482,80 @@ level reaches 63.2 % of its final peak) and t63 minus that build-up.
 Negative controls through the band (test-only model diagnostics forwarded to the band's cores):
 feed-forward detector placement must make (b) fail; coarse updates (16 samples) must make (a)
 fail. A failure of (a) or (b) is reported as FAIL, not reworded.
+
+## 10. Review corrections, round 2 (December 8)
+
+Written before the tests below were run; each test is run on code candidate a6f79be first and its
+output kept (`evidence/round2_old_a6f79be.txt`).
+
+### 10.1 Opto Range restoration (C8)
+
+Finding to reproduce: after a short Range-0 interval, raising Range lets the stored optical
+reduction (slow charge) through in one sample (about 9.75 dB at 48 kHz in the §9.1 history test).
+
+Definitions. Applied reduction: the core's output G. Model reduction (test hook
+`modelReductionDb()`): the reduction the optical state holds, max(fast lane, slow part), not
+capped by Range. Slope bound for a Range change of ΔR dB: ΔR / (0.020 fs) + 0.005 dB per sample
+(the §9.1 ramp). Core at 44.1, 48, 96 and 192 kHz; Compress, T −30, Range 24, −6 dB held 3 s first
+unless noted.
+
+1. Short dip, sustained audio: Range 24 → 0 for 50 ms → 24, level held. Largest per-sample change of
+   G from the first change to 100 ms after the restore ≤ max(24 dB slope bound, largest
+   per-sample change of the model reduction in the same window + 0.005 dB).
+2. Restore in silence, then a transient: Range 0, 50 ms silence, Range 24, then −20 dB held 100 ms
+   (from the restore). Same step bound. History kept: slow charge after the dip > 80 % of before;
+   21 ms after the restore G equals the model reduction (within 1e-9 dB) and is > 3 dB above a fresh
+   core on the same −20 dB input at the same time.
+3. Range automation during optical recovery: silence after the warm-up, Range alternating 24 / 6
+   every 50 ms for 2 s. Largest per-sample change of G ≤ max(18 dB slope bound, model-reduction
+   step + 0.005 dB). G ≤ the effective Range at every sample.
+4. Repeated automation: −6 dB held, Range a 5 Hz triangle between 0 and 24 dB, set every sample,
+   3 s. Largest per-sample change of G ≤ max(24 dB slope bound, model-reduction step + 0.005 dB).
+5. Preservation: §9.1 items 2 and 4 unchanged except the "returning sample" clause, which item 2
+   above replaces (the first sample no longer jumps; the stored reduction is reached within the
+   ramp); §8 tests 3 to 5 (Opto release, memory, negative control) unchanged; with Range constant
+   the output is bit-identical to a6f79be (legacy fingerprints, listening-kit data, all existing
+   Opto tests).
+6. Negative control: a test-only diagnostic that restores the old instant exposure must fail 1.
+7. Band: item 1 through the plugin (wide band, 1 kHz −6 dBFS tone, blocks {1, 37, 128, 512}, all
+   four rates): largest step of the requested gain in the 100 ms after the restore ≤ the 24 dB
+   slope bound + the steady ripple step before the dip + 0.005 dB.
+8. FET is not changed by C8: it has no reduction hidden from its output (G itself is clamped), so a
+   raised Range only lets its own attack act.
+
+### 10.2 Model switch and Range lifecycle (C9)
+
+Question: does the order setParameters → reset → prime, with `RangeFollower::requestSnap()` in
+reset and inactive cores whose Range ramp only advances when they are ticked, let a destination
+model start with a stale effective Range? Not assumed; tested.
+
+Band-level, wide band, 1 kHz tone at −6 dBFS from 0 (reduction well above 3 dB in every model),
+T −30; FET 4:1, 250 µs / 250 ms; Opto Compress; Precision ratio 8, attack 1 ms, release 50 ms;
+Range 24 before the events. Ten pairs: Precision Down → FET, → Opto; Precision Up → FET, → Opto;
+FET → Opto; Opto → FET; FET → Precision Down, → Up; Opto → Precision Down, → Up. Five scenarios,
+events at block starts from 1 s:
+- L1 the switch alone;
+- L2 the switch and Range 24 → 3 in the same block;
+- L3 Range 24 → 3, the switch 5 ms later (during the ramp);
+- L4 Range 24 → 3 at 0.9 s while the destination is inactive, the switch at 1 s;
+- L5 four switches 5 ms apart (to, from, to, from... ending on the destination), inside the
+  20 ms carry; Range constant.
+All 4 rates × 4 block sizes (each case one fixed block size). Options rotate over the cases so each
+appears with every pair: overlap Stack / Blend (a second overlapping band), mix 100 / 50 %, makeup
+0 / 6 dB, layout mono / stereo (Stereo mode) / Mid/Side.
+
+Control for each case: the band on the destination from the start, with the same Range events at
+the same times and no switch.
+
+Invariants (requested gain of band 1, lane 0, in dB, wet gain recovered from makeup and mix):
+- I1 finite at every sample.
+- I2 for FET and Opto destinations: from 25 ms after the later event, the reduction ≤ the Range
+  in effect + 0.01 dB.
+- I3 continuity: the largest per-sample step from 1 ms before the first event to 60 ms after the
+  last ≤ the control's largest step in the same window + the carry slope (Precision Up sources) +
+  0.05 dB.
+- I4 for FET and Precision destinations: the mean gain 0.4–0.5 s after the last event within
+  0.05 dB of the control's (no lasting offset). Opto is reported, not bounded (its history is
+  meant to differ).
+A case that fails an invariant is a confirmed defect only after it reproduces with block size 1
+and with the smallest failing setup isolated in a core-level test.
