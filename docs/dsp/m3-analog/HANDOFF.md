@@ -1,5 +1,87 @@
 # M3-A handoff
 
+## Integrated candidate (round 2): Mac Studio handoff
+
+What it is: the corrected M3-A DSP (round 2, PR 23 head c50cf7a) merged with the Soft Glass UI
+(PR 22 head 40cdcfe) on branch `integration/m3a-soft-glass`, draft integration PR. The exact
+commit to install is the integration PR's head, given in its description and in the report; the
+install script refuses any other. PR 22 and PR 23 stay as they are. Nothing is merged to main,
+released or installed by Claude.
+
+Plug-in identity (unchanged from main): name Tone Legion Multiband; bundle ID
+`com.tonelegion.multiband`; AU `aufx` / subtype `Tlmb` / manufacturer `Tlgn` (placeholder codes, still
+to be registered before a public release). Install paths, the only files the scripts change:
+
+- `/Library/Audio/Plug-Ins/Components/Tone Legion Multiband.component`
+- `/Library/Audio/Plug-Ins/VST3/Tone Legion Multiband.vst3`
+- `/Library/Audio/Plug-Ins/CLAP/Tone Legion Multiband.clap`
+
+Copies in `~/Library/Audio/Plug-Ins` are reported, never changed; if Cubase finds both, remove the
+user-folder copy yourself so only one version loads.
+
+Dependencies: Xcode command line tools (git, clang, codesign), CMake 3.22 or newer on the PATH (CMake 4
+works; the script passes `-DCMAKE_POLICY_VERSION_MINIMUM=3.5`), about 3 GB free for the build, an
+Apple Silicon Mac, admin password (the system plug-in folders need sudo). JUCE comes in as a git
+submodule.
+
+Install (Terminal, Cubase closed). Nothing changes until you run the second line; it backs up what is
+installed, verifies the backup, then swaps the three bundles in and verifies them:
+
+```
+cd ~/Developer/Multi_Band_Compressor && git fetch origin integration/m3a-soft-glass && git checkout integration/m3a-soft-glass && git merge --ff-only origin/integration/m3a-soft-glass
+bash docs/dsp/m3-analog/scripts/install-m3a-candidate.sh --branch integration/m3a-soft-glass --commit <integration PR head>
+```
+
+If the clone lives elsewhere, add `--repo <folder>` (the default `~/Developer/Multi_Band_Compressor`
+is a guess, not checked). Exit codes: 0 success; 1 failed and the `STATE:` line says what is
+installed; 2 failed and the automatic restore failed too (run the rollback); 129/130/143
+interrupted (restored; the `STATE:` line says so). SUCCESS is printed only after every check.
+
+Rollback to what was installed before (validates the whole backup before touching anything):
+
+```
+bash ~/Developer/Multi_Band_Compressor/docs/dsp/m3-analog/scripts/rollback-m3a-candidate.sh
+bash ~/Developer/Multi_Band_Compressor/docs/dsp/m3-analog/scripts/rollback-m3a-candidate.sh --check <backup folder>   # check only
+```
+
+Backups made by the earlier (pre-round-2) install script have no format line and are refused by
+the new rollback; restore those by hand from the folder they are in, if ever needed.
+
+CPU benchmark on the Mac Studio (settles the open Opto colour 50 % result; the budget stays 2x of
+Precision, nothing tuned for it):
+
+```
+cd ~/Developer/Multi_Band_Compressor && cmake -S . -B build-bench -DCMAKE_BUILD_TYPE=Release -DCMAKE_OSX_ARCHITECTURES=arm64 -DCMAKE_POLICY_VERSION_MINIMUM=3.5 -DTL_BUILD_TESTS=OFF -DTL_BUILD_BENCH=ON && cmake --build build-bench --config Release --target tl_bench -j 8
+./build-bench/bench/tl_bench 2 paired 16 | tee ~/Desktop/tl_bench_paired_1.txt; ./build-bench/bench/tl_bench 2 paired 16 | tee ~/Desktop/tl_bench_paired_2.txt; ./build-bench/bench/tl_bench 4 | tee ~/Desktop/tl_bench_full.txt
+```
+
+Close other heavy apps first; send the three files. The paired mode prints each model's ratio to
+Precision in the same round; the FAIL line is Opto colour 50 % above 2.000x.
+
+Cubase checks for this candidate, on your own material (palm-muted djent guitars, double kick,
+snare, bass, ambient guitars and synths, a dense metal mix, the mix bus). Loudness-match by ear or
+with Cubase's meter before judging, and compare bypass, Precision, FET Classic and Opto Leveler on
+the same band. Measurements here do not say anything about how authentic or good they sound.
+
+1. The card's model drop-down and the inspector's model switch change the same band and follow
+   each other; automation of a band's Model drives both.
+2. Precision, FET Classic, Opto Leveler panels: FET shows Ratio 4:1–20:1, Attack, Release, Colour;
+   Opto shows Peak Reduction, Compress/Limit, Gain, Colour and no timing controls; greyed controls
+   say why and keep their values when you return to Precision.
+3. Round-2 fixes, live: on an Opto band under heavy reduction, pull Range to 0 for a moment and back
+   (the reduction should come back as a 20 ms glide, not a thump); switch a band from Precision to
+   FET or Opto at the moment you lower Range (no jump).
+4. Switching models while audio plays, every direction, including Precision with Direction Up.
+5. Save, close, reopen a project; open an older project (all bands Precision, sounding as before).
+6. Analyzer hover read-out appears after about one second of rest.
+7. Window sizes, including the minimum, and the inspector at each.
+
+Known limitations: the GR meter shows the requested reduction (no applied-gain telemetry);
+remaining visual differences from the approved design are listed in `docs/ui/INTEGRATION_M3A.md` §7;
+nothing was run on macOS hardware by Claude (CI builds and validates on macOS arm64); the install
+scripts were tested only on Linux with stand-in macOS tools; the C8.2 "3 dB" history criterion
+is not met (EVIDENCE.md, Round 2); Opto colour 50 % CPU FAIL stays on record.
+
 ## Current state
 
 FET Classic and Opto Leveler are selectable per band beside Precision (the existing compressor),

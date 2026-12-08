@@ -10,6 +10,7 @@ Branch `integration/m3a-soft-glass`. Worker record; visual acceptance stays with
 | DSP (PR 23) | `feature/m3a-analog-models` | `34c1397` |
 | UI (PR 22, draft) | `origin/claude/happy-hamilton-sjg1nb` | `40cdcfe` |
 | Common base | `main` | `478c7fa` |
+| DSP round 2 (C7 to C10), merged in afterwards | `feature/m3a-analog-models` | `c50cf7a` (merge `1254f87`) |
 
 Read: `CLAUDE.md` / `AGENTS.md` (both sides), `docs/ui/MULTIBAND_UI_MILESTONE.md`,
 `docs/dsp/m3-analog/SPEC.md` section 6 (compatibility table).
@@ -99,6 +100,10 @@ model static curve and routing; focus ring.
 | `tl_tests "[m3a]"` | PASS 25 cases |
 | `tl_tests "[.screenshot]"` | PASS 2 cases (37 PR 22 captures + 13 integration captures) |
 
+Round 2 (after merging c50cf7a, Linux x64, GCC 13, Release): `ctest -j4` PASS 330 / 330
+(`evidence/integration_ctest.txt` in the channel folder), legacy fingerprints equal to 478c7fa,
+screenshots re-captured from this build.
+
 ## 6. Screenshots
 
 `/mnt/project-files/multi-comp/integration/screenshots/` (outside the repo), written by the
@@ -123,8 +128,8 @@ component snapshots, Linux software renderer, broadband/music fixture of `Editor
   Model Colour); the Opto row has two large controls and leaves space.
 - The one-line model note under the secondary row is close to the value text at the minimum size.
 - PR 22's remaining differences (`MULTIBAND_UI_MILESTONE.md` §7) are unchanged.
-- `docs/dsp/m3-analog/SPEC.md` §6 says the model controls are "shown in the Model tab"; they are on
-  the Band tab now (doc owned by the orchestrator, not edited here).
+- `docs/dsp/m3-analog/SPEC.md` §6 now notes that on this branch the model controls are on the Band
+  tab.
 
 ## 8. Not verified
 

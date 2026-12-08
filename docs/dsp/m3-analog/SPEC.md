@@ -222,8 +222,8 @@ Compatibility (FET Classic and Opto Leveler):
 | Lookahead | not supported (no gain lead) | the band's gains get no lead; its set value still counts toward the plugin latency | greyed, value kept |
 | Adaptive Rel, Freq Rel, Transient | not supported | ignored | greyed, value kept |
 | Direction Up | not supported | forced Down | greyed, value kept |
-| FET controls | FET only | — | shown in the Model tab for FET |
-| Opto Mode | Opto only | — | shown in the Model tab for Opto |
+| FET controls | FET only | — | shown in the Model tab for FET (integration branch: the Band tab, docs/ui/INTEGRATION_M3A.md §4) |
+| Opto Mode | Opto only | — | shown in the Model tab for Opto (integration branch: the Band tab) |
 
 Switching back to Precision restores every kept value. Forced values are never written into the
 parameters: one shared helper (`effectiveBandSettings` in the DSP layer) applies them, used by
