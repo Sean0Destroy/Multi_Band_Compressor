@@ -182,8 +182,8 @@ TEST_CASE ("Parameter count, uniqueness and id hygiene", "[ids]")
     // Released enumeration (schema v1/v2, 248 parameters) unchanged; v3 rows are appended after it.
     constexpr int legacyCount = 8 * 29 + 16;
     CHECK (p.getBypassParameter()->getParameterIndex() == legacyCount - 1);
-    for (int i = 0; i < (int) p.getParameters().size(); ++i)
-        CHECK ((dynamic_cast<juce::AudioProcessorParameterWithID*> (p.getParameters()[i])->getVersionHint() >= 3) == (i >= legacyCount));
+    for (int k = 0; k < (int) p.getParameters().size(); ++k)
+        CHECK ((dynamic_cast<juce::AudioProcessorParameterWithID*> (p.getParameters()[k])->getVersionHint() >= 3) == (k >= legacyCount));
 }
 
 TEST_CASE ("Non-automatable parameters are exactly the schema's", "[ids]")
