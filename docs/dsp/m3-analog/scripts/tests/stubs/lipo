@@ -1,0 +1,4 @@
+#!/bin/bash
+# lipo -archs FILE
+[ "${1:-}" = "-archs" ] && [ -f "${2:-}" ] || exit 1
+echo "${STUB_LIPO_ARCHS:-arm64}"
