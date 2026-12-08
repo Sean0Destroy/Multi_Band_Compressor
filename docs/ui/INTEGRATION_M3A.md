@@ -1,7 +1,10 @@
 # Integration: M3-A band models in the Soft Glass editor (C11, UI part of C12)
 
-Branch `integration/m3a-soft-glass`. Worker record; visual acceptance stays with the owner
+Branch `integration/m3a-soft-glass-round2`. Worker record; visual acceptance stays with the owner
 (nothing here claims it). Same model family, no Codex review.
+
+Not to be confused with `integration/m3a-soft-glass` (7e8123a), another session's merge of PR 22
+1e86645 with the round 1 DSP only; it was left as pushed.
 
 ## 1. Inputs
 

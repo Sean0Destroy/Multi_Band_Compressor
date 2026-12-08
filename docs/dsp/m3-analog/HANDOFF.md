@@ -3,10 +3,15 @@
 ## Integrated candidate (round 2): Mac Studio handoff
 
 What it is: the corrected M3-A DSP (round 2, PR 23 head c50cf7a) merged with the Soft Glass UI
-(PR 22 head 40cdcfe) on branch `integration/m3a-soft-glass`, draft integration PR. The exact
+(PR 22, reviewed at 40cdcfe, head 1e86645 merged in) on branch `integration/m3a-soft-glass-round2`, draft integration PR. The exact
 commit to install is the integration PR's head, given in its description and in the report; the
 install script refuses any other. PR 22 and PR 23 stay as they are. Nothing is merged to main,
 released or installed by Claude.
+
+A second branch, `integration/m3a-soft-glass` (7e8123a), was pushed by another session from PR 22's
+side: PR 22 1e86645 with the round 1 DSP (34c1397) only, no round 2 fixes and no C7 scripts. It was
+left untouched. This round 2 candidate is the one these instructions install; which one to keep is
+the owner's choice.
 
 Plug-in identity (unchanged from main): name Tone Legion Multiband; bundle ID
 `com.tonelegion.multiband`; AU `aufx` / subtype `Tlmb` / manufacturer `Tlgn` (placeholder codes, still
@@ -28,8 +33,8 @@ Install (Terminal, Cubase closed). Nothing changes until you run the second line
 installed, verifies the backup, then swaps the three bundles in and verifies them:
 
 ```
-cd ~/Developer/Multi_Band_Compressor && git fetch origin integration/m3a-soft-glass && git checkout integration/m3a-soft-glass && git merge --ff-only origin/integration/m3a-soft-glass
-bash docs/dsp/m3-analog/scripts/install-m3a-candidate.sh --branch integration/m3a-soft-glass --commit <integration PR head>
+cd ~/Developer/Multi_Band_Compressor && git fetch origin integration/m3a-soft-glass-round2 && git checkout integration/m3a-soft-glass-round2 && git merge --ff-only origin/integration/m3a-soft-glass-round2
+bash docs/dsp/m3-analog/scripts/install-m3a-candidate.sh --branch integration/m3a-soft-glass-round2 --commit <integration PR head>
 ```
 
 If the clone lives elsewhere, add `--repo <folder>` (the default `~/Developer/Multi_Band_Compressor`
