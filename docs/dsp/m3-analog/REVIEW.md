@@ -4,7 +4,9 @@ Independent review status. One independent review has been done: by Sean, in Cha
 8d3eab3 (8 Dec). It was not a Codex CLI review. It found the Range defects (R1, R2), the Direction
 Up switch step (D1), the parameter-order change (C1), the band attack method (test 6) and the CPU
 status, and the installer's reliance on bash word splitting under zsh; the corrections are on this
-branch (EVIDENCE.md, "Review corrections"; SPEC.md §9). The owner-run Codex review is still
+branch (EVIDENCE.md, "Review corrections"; SPEC.md §9). Round 2 (C7 to C10: installer
+transactions, Opto Range restore, model switch and Range lifecycle, validation) followed on 8 Dec
+(EVIDENCE.md, "Round 2"; SPEC.md §10.3). The owner-run Codex review is still
 PENDING and is what this packet is for. This packet was prepared by Claude (Opus 5.5); the earlier
 same-family review (a second Claude Opus 5.5 session) does not count as independent approval.
 
@@ -16,8 +18,10 @@ same-family review (a second Claude Opus 5.5 session) does not count as independ
 | Base | `main` 478c7fa4178600b5acb1cd1883bf2e6b66dbdb1a |
 | Branch | `feature/m3a-analog-models` |
 | Reviewed by ChatGPT | 8d3eab3 |
-| Code candidate | a6f79be (last commit that changes code, tests or the bench) |
-| Head | the branch tip; the commits after a6f79be change only `docs/` |
+| Code candidate | 2c233c3 (round 2; last commit that changes code, tests, the bench or the scripts) |
+| Head | the branch tip; the commits after 2c233c3 change only `docs/` |
+| Round 1 code candidate | a6f79be |
+| Round 2 only | `git diff a6f79be..2c233c3` |
 | Corrections only | `git diff 8d3eab3..feature/m3a-analog-models` |
 | Diff | `git diff 478c7fa...feature/m3a-analog-models` (code, tests, bench, docs, review scripts) |
 | Contract | `docs/dsp/m3-analog/SPEC.md` (frozen method in §8; corrections in §9) |
@@ -34,7 +38,10 @@ docs and agent pointers; 619daac drive delay lines on the heap (Windows CI stack
 63f9010 SPEC §9.3–9.4 written before the attack tests ran; a0e5822 attack tests and their two
 test hooks; 574472d paired CPU bench mode; ac6e757 install and rollback scripts for review;
 adc8b70 docs; b907bfe diagnostics for a macOS-only saved-state failure; a6f79be that check compares
-settled values (SPEC §9.3 (3) amended, disclosed).
+settled values (SPEC §9.3 (3) amended, disclosed). Round 2: 2c233c3 Range follower that ramps
+both ways where asked, Opto exposure follower (C8), `continueRangeFrom` on every model switch
+(C9), transactional install and rollback scripts with failure-injection tests (C7), the C8 and
+C9 tests and the lifecycle matrix; c50cf7a evidence and ledger.
 
 Where to look first:
 
@@ -51,6 +58,11 @@ Where to look first:
    `DynamicsCore::switchModel` and both gain loops; `tests/M3aCorrectionTests.cpp`,
    `tests/M3aCorrectionPluginTests.cpp`, `tests/golden/parameter_ids_v2_released.txt`;
    `docs/dsp/m3-analog/scripts/install-m3a-candidate.sh` and `rollback-m3a-candidate.sh`.
+7. Round 2: `analog::RangeFollower` (signed step, `continueFrom`), OptoCore's `exposure` follower
+   and `g = min(model, min(range, exposure))`, `DynamicsCore::switchModel` (the two
+   `continueRangeFrom` calls after the prime); `tests/M3aRound2Tests.cpp` (C8.1 to C8.7, C9
+   isolation), `tests/M3aLifecyclePluginTests.cpp` (the C9 matrix and its replay classifier, I3b),
+   `docs/dsp/m3-analog/scripts/tests/` (C7 failure injection).
 
 ## Reproduce
 
@@ -59,10 +71,12 @@ git clone https://github.com/Sean0Destroy/Multi_Band_Compressor.git && cd Multi_
 git checkout feature/m3a-analog-models && git submodule update --init --recursive
 cmake -S . -B build -G Ninja -DCMAKE_BUILD_TYPE=Release
 cmake --build build -j
-ctest --test-dir build -j4                                       # expect 284/284
+ctest --test-dir build -j4                                       # expect 291/291
 ./build/tests/tl_tests "[m3a][core],[m3a][negative]"             # layer 1 and negative controls
 ./build/tests/tl_tests "[m3a]~[core]~[negative]"                 # layers 2 and 3
 ./build/tests/tl_tests "[correction]"                            # review corrections, incl. the 9.4 attack tests
+./build/tests/tl_tests "[round2]"                                # C8 and C9
+bash docs/dsp/m3-analog/scripts/tests/run-tests.sh            # C7 failure injection (no real install)
 ./build/bench/tl_bench 4                                         # CPU, all scenarios
 taskset -c 2 ./build/bench/tl_bench 2 paired 16                  # CPU, Precision and models in rotated rounds (Linux; drop taskset on macOS)
 ```
@@ -94,9 +108,14 @@ platform specific; compare on one machine.
 6. **Switch from Precision with Direction Up**: corrected by a carried gain that fades over 20 ms
    outside the cut-only cores (SPEC §9.2). Check: the carry's interaction with Blend's re-seed
    (0.18 dB applied step) and with an external-gains override (carry cleared).
-7. **Range changes** (R1, R2): the effective Range ramps down over 20 ms and rises at once; the
-   Opto slow charge and memory are not capped by Range, so they recover while Range is 0. Check:
-   any path where a reset or prepare should, or should not, snap the effective Range.
+7. **Range changes** (R1, R2; round 2 C8, C9): the effective Range ramps down over 20 ms and rises
+   at once. Round 2: Opto keeps a second, exposure follower that ramps both ways, so a Range raise
+   after long exposure restores over 20 ms (worst step 0.025 dB at 48 kHz, was 9.75), and every
+   model switch continues the Range ramp from the carried amount instead of snapping (C9 matrix
+   800/800; removing the fix fails 241 cases). Check: any path where a reset or prepare should, or
+   should not, snap the effective Range; whether the replay classifier (I3b) could hide a real
+   step. One target still misses: C8.2 asks for more than 3 dB above a fresh core 21 ms after the
+   raise and gets 2.95 dB (CHECK_NOFAIL, disclosed in SPEC §10.3; not relaxed).
 8. **Tunables** (SPEC "tunable" numbers: Opto time constants and memory, FET sustain, colour
    curve) are first guesses for listening, not measurements of hardware.
 9. **Saved state on macOS (pre-existing, not M3-A).** A fresh band's default threshold reads
@@ -108,7 +127,8 @@ platform specific; compare on one machine.
 
 ## CI
 
-Code candidate a6f79be, workflow `ci` run 47979379558: linux-x64, linux-x64-asan-ubsan,
+Round 2 code candidate 2c233c3: see the PR checks for head c50cf7a (workflow `ci` run
+47995514217). Round 1 code candidate a6f79be, workflow `ci` run 47979379558: linux-x64, linux-x64-asan-ubsan,
 windows-x64 and macos-arm64 all passed: unit and DSP tests on all three platforms and under
 ASan/UBSan; pluginval VST3 at strictness 10 on Linux, Windows and macOS; clap-validator on the CLAP on all
 three; `auval -strict` on the AU (macOS); the Mac pkg and Windows installer smoke tests. Not run
@@ -132,7 +152,11 @@ that the workflow ran.
    coarse FET envelope really fail the tests, and would a muted output fail?
 6. State migration: older states, presets without model fields, unknown future fields, undo.
 7. The install and rollback scripts: anything that could leave a half-installed plugin, touch the
-   wrong bundle, or report success after a failed step on a real Mac?
+   wrong bundle, or report success after a failed step on a real Mac? The C7 tests fake `sudo`,
+   `codesign` and the build; none ran on a Mac.
+8. Round 2: is continuing the Range ramp on a model switch the right behaviour (rather than
+   snapping), and does the Opto exposure follower change sound anywhere Range is held constant?
+   It is bit-identical there in the tests, which compare whole renders.
 
 ## Questions for Sean
 
