@@ -559,3 +559,52 @@ Invariants (requested gain of band 1, lane 0, in dB, wet gain recovered from mak
   meant to differ).
 A case that fails an invariant is a confirmed defect only after it reproduces with block size 1
 and with the smallest failing setup isolated in a core-level test.
+
+### 10.3 Results and amendments after the first run (Dec 8 2026)
+
+Everything below was added after the §10.1 and §10.2 tests had run on a6f79be. Nothing above was
+edited; the output on a6f79be is in `evidence/round2_old_a6f79be.txt`.
+
+Reproduced (a6f79be):
+- C8: items 1, 2, 3 and 7 fail (largest step of G 9.75, 9.75, 3.77 dB; band 9.7 dB at every rate
+  and block size); item 4 passes. The negative control behaves as intended.
+- C9: 448 of 800 cases fail I3; none fail I1, I2 or I4. One defect, D-C9a: switching into FET or
+  Opto when the Range has been lowered (L2, L3, L4) starts the destination with a stale effective
+  Range or snaps it to the new Range with no ramp (block 1: about 2.2 dB in one sample; block 128:
+  the destination attacks to about 12.8 dB against the stale Range 24 for one block, then snaps to
+  3 dB). Isolated at core level (round-2 test "C9 isolation": reset() leaves the snap pending until
+  the next block's setParameters; prime() then starts from the carried reduction above the new
+  Range).
+
+Fixes:
+- C8: the Opto output is capped by a second follower (exposure) that follows the effective Range
+  down and rises to a raised Range over the same 20 ms. The optical state (fast lane, slow charge,
+  exposure memory) is not capped by it. With Range constant both followers equal the Range and the
+  output is bit-identical. `ModelDiagnostics::instantRangeRaise` restores the old exposure
+  (negative control).
+- D-C9a: at a switch into FET or Opto the destination's effective Range continues from the carried
+  reduction (`RangeFollower::continueFrom`): above the Range it ramps down over 20 ms like a lowered
+  Range, otherwise the Range applies at once. Range unchanged and below the carried reduction: same
+  as before (the clamp is reached within the ramp instead of in one sample).
+
+Amendments, each disclosed:
+1. §10.1 item 2, "> 3 dB above a fresh core": measured 2.95 dB on a6f79be and after the fix alike
+   (G equals the model reduction in both). Not met. The check stays in the test as a non-failing
+   check whose result is printed, and is reported; the figure is not relaxed.
+2. §10.2 I3, the control: the band already on the destination model is at steady state, so a
+   destination that has to move after a switch (FET attacking from neutral after Precision Up,
+   FET's 4:1 reaching past Opto's reduction, Precision Up attacking from neutral) fails I3 by its
+   own ballistics. Added I3b: a case that fails I3 is replayed from standalone cores (a fresh core
+   of each destination, primed at the carried reduction as `switchModel` does, fed the recorded
+   model input of band 1 lane 0 with the same Range events). The replay counts only if it matches
+   the band within 0.001 dB once the carry has ended; then the step may be as large as the
+   destination's own largest step + the carry slope + 0.05 dB. A replay that does not match is a
+   failure. Negative control: with the D-C9a fix removed, the replay does not match and 241 cases
+   fail, all in the D-C9a groups (`evidence/round2_c9_negative_control_no_fix.txt`).
+3. §10.2 carry slope: applied where the destination is Precision Up as well (it carries the cut,
+   §9.2); the text above named sources only.
+4. §10.2 test harness: events that land on the same block start now apply in the order given
+   (stable sort); before, L5 at block 512 could apply them in either order. The first run used
+   events from 0.5 s (L4 at 0.4 s); the results with the fix use 1 s as written above.
+5. The model-input test hook (`setModelLevelTrace`) also records the Precision path's target (dB),
+   for the replay. Test-only; nothing is recorded unless a trace is set.

@@ -122,7 +122,8 @@ TEST_CASE ("M3-A correction R1: Opto hidden states recover while Range holds the
         CHECK (std::abs (returning - control) < 0.05);
 
         // History is kept through a short Range dip: 50 ms at Range 0 in silence leaves most of
-        // the slow charge, so the returning signal still meets the held reduction.
+        // the slow charge. Round 2 (SPEC 10.1 item 5): the returning sample no longer meets the held
+        // reduction at once; it rises within the 20 ms ramp (round-2 C8.2 checks it is reached).
         Opto h (fs);
         run (h, -6.0, 3.0, fs);
         const double chargeBefore = h.core.slowCharge();
@@ -134,7 +135,7 @@ TEST_CASE ("M3-A correction R1: Opto hidden states recover while Range holds the
         WARN ("Opto " << fs << " Hz: 50 ms Range dip keeps " << 100.0 * chargeAfter / chargeBefore << " % of the slow charge; "
               << "returning sample " << held << " dB");
         CHECK (chargeAfter > 0.8 * chargeBefore);
-        CHECK (held > control + 3.0);
+        CHECK (held <= 24.0 / (kRangeRampSeconds * fs) + 0.005);
 
         // Range lowered while the signal continues: applied reduction bounded, no step.
         Opto l (fs);

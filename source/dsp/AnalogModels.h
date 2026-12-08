@@ -22,6 +22,7 @@ struct ModelDiagnostics
     bool disableOpticalHistory = false; // Opto: no slow cell charge, no exposure memory
     int  coarseUpdate = 0;             // FET: state updated every N samples only, held between (0 = off)
     bool pinSustain = false;           // FET: program-dependent release off (release knob convention)
+    bool instantRangeRaise = false;    // Opto: a raised Range exposes the held reduction at once (pre-C8 behaviour)
 };
 
 namespace analog
@@ -85,9 +86,12 @@ struct RangeFollower
 {
     static constexpr double kRangeRampSeconds = 0.020;
 
+    explicit RangeFollower (bool rampWhenRaised = false) noexcept : rampUp (rampWhenRaised) {}
+
     void set (double rangeDb, double fs) noexcept
     {
-        if (snap || rangeDb >= eff) { eff = rangeDb; step = 0.0; snap = false; return; }
+        if (snap || (! rampUp && rangeDb >= eff)) { eff = rangeDb; step = 0.0; snap = false; return; }
+        // Signed: positive while falling to a lowered Range, negative while rising (rampUp only).
         step = (eff - rangeDb) / std::max (1.0, kRangeRampSeconds * fs);
     }
     /** Advances one sample towards `rangeDb`; returns the effective Range. */
@@ -98,13 +102,27 @@ struct RangeFollower
             eff -= step;
             if (eff <= rangeDb) { eff = rangeDb; step = 0.0; }
         }
+        else if (step < 0.0)
+        {
+            eff -= step;
+            if (eff >= rangeDb) { eff = rangeDb; step = 0.0; }
+        }
         return eff;
     }
     void requestSnap() noexcept { snap = true; step = 0.0; }
+    /** Continues from `fromDb` (a reduction a model switch carries in, SPEC 10.2): above the Range it
+        ramps down over kRangeRampSeconds like a lowered Range; otherwise the Range applies at once. */
+    void continueFrom (double fromDb, double rangeDb, double fs) noexcept
+    {
+        snap = false;
+        eff = std::max (fromDb, rangeDb);
+        step = eff > rangeDb ? (eff - rangeDb) / std::max (1.0, kRangeRampSeconds * fs) : 0.0;
+    }
     double value() const noexcept { return eff; }
 
     double eff = 24.0, step = 0.0;
     bool snap = true;
+    bool rampUp = false;
 };
 } // namespace analog
 
@@ -128,6 +146,9 @@ public:
     void prepare (double sampleRate) noexcept { fs = sampleRate > 0.0 ? sampleRate : 48000.0; dirty = true; range.requestSnap(); }
     void reset() noexcept { g = 0.0; vg = 0.0; s = 0.0; holdCount = 0; range.requestSnap(); }
     void prime (double grDb) noexcept { g = std::max (0.0, grDb); vg = analog::dbToV (g); s = 0.0; holdCount = 0; }
+    /** After prime() at a model switch: the effective Range continues from the carried reduction
+        instead of snapping to the Range (SPEC 10.2, C9). */
+    void continueRangeFrom (double grDb) noexcept { range.continueFrom (std::max (0.0, grDb), rngDb, fs); }
 
     void setParameters (int ratioIndex, double attackUs, double releaseMs, double thresholdDb, double rangeDb) noexcept
     {
@@ -252,8 +273,8 @@ public:
     static constexpr double kCompressRatio = 3.0, kCompressKneeDb = 10.0;
     static constexpr double kLimitRatio = 20.0, kLimitKneeDb = 6.0;
 
-    void prepare (double sampleRate) noexcept { fs = sampleRate > 0.0 ? sampleRate : 48000.0; dirty = true; range.requestSnap(); }
-    void reset() noexcept { gf = 0.0; vf = 0.0; vs = 0.0; m = 0.0; g = 0.0; range.requestSnap(); }
+    void prepare (double sampleRate) noexcept { fs = sampleRate > 0.0 ? sampleRate : 48000.0; dirty = true; range.requestSnap(); exposure.requestSnap(); }
+    void reset() noexcept { gf = 0.0; vf = 0.0; vs = 0.0; m = 0.0; g = 0.0; range.requestSnap(); exposure.requestSnap(); }
     void prime (double grDb) noexcept
     {
         reset();
@@ -261,9 +282,16 @@ public:
         vf = analog::dbToV (gf);
         g = gf;
     }
+    /** After prime() at a model switch (SPEC 10.2, C9); see FetCore::continueRangeFrom. */
+    void continueRangeFrom (double grDb) noexcept
+    {
+        range.continueFrom (std::max (0.0, grDb), rngDb, fs);
+        exposure.continueFrom (std::max (0.0, grDb), rngDb, fs);
+    }
 
     void setParameters (bool limit, double thresholdDb, double rangeDb) noexcept
     {
+        if (! analog::sameBits (rangeDb, rngDb) || exposure.snap) exposure.set (rangeDb, fs);
         if (! analog::sameBits (rangeDb, rngDb) || range.snap) range.set (rangeDb, fs);
         if (limit != lim || ! analog::sameBits (thresholdDb, thrDb) || ! analog::sameBits (rangeDb, rngDb))
         {
@@ -276,6 +304,13 @@ public:
 
     double reductionDb() const noexcept { return g; }
     double memory() const noexcept { return m; }
+    /** The reduction the optical state holds, max(fast lane, slow part), not capped by Range
+        (test hook, SPEC 10.1). */
+    double modelReductionDb() const noexcept
+    {
+        const double vSlow = kSlowShare * vs;
+        return std::max (gf, vSlow > 0.0 ? analog::vToDb (vSlow) : 0.0);
+    }
     double slowCharge() const noexcept { return vs; }
     bool isFinite() const noexcept { return std::isfinite (gf) && std::isfinite (vs) && std::isfinite (m) && std::isfinite (g); }
 
@@ -288,6 +323,10 @@ public:
         // while a low Range holds the output at 0.
         const double rngEff = range.advance (rngDb);
         if (gf > rngEff) { gf = rngEff; vf = analog::dbToV (gf); }
+        // Applied-gain exposure (SPEC 10.1, C8): the output's cap follows the effective Range down
+        // but rises to a raised Range over the same 20 ms, so reduction the optical state kept while
+        // Range was low comes back as a ramp, not a step. The optical state itself is not capped by it.
+        const double expEff = diag.instantRangeRaise ? rngEff : exposure.advance (rngDb);
 
         // Fast exit: at rest (both lanes exactly 0) and below the knee start only the exposure
         // memory decays. Same result as the full path there; skips its logs while m runs down.
@@ -366,7 +405,7 @@ public:
             if (m < 1.0e-6) m = 0.0;
         }
         else
-            g = std::min (vf >= vSlow ? gf : gs1 (vSlow), rngEff);   // gf is already vToDb (vf)
+            g = std::min (vf >= vSlow ? gf : gs1 (vSlow), std::min (rngEff, expEff));   // gf is already vToDb (vf)
 
         return g;
     }
@@ -392,6 +431,7 @@ private:
     bool lim = false;
     double thrDb = -18.0, rngDb = 24.0;
     analog::RangeFollower range;
+    analog::RangeFollower exposure { true };
     double k = 2.0, knee = 10.0, kneeStartLin = 0.0;
     double alpha = 1.0, fastReleaseB = 1.0, slowChargeB = 1.0, memChargeB = 1.0, memDecayB = 1.0;
     static double gs1 (double v) noexcept { return analog::vToDb (v); }

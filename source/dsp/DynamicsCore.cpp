@@ -292,8 +292,8 @@ void DynamicsCore::switchModel (Band& b, BandModel to, float wasAdaptive, bool w
         b.opto[c].reset();
         switch (to)
         {
-            case BandModel::FetClassic:  b.fet[c].prime (amount);  break;
-            case BandModel::OptoLeveler: b.opto[c].prime (amount); break;
+            case BandModel::FetClassic:  b.fet[c].prime (amount);  b.fet[c].continueRangeFrom (amount);  break;
+            case BandModel::OptoLeveler: b.opto[c].prime (amount); b.opto[c].continueRangeFrom (amount); break;
             case BandModel::Precision:
             default:
                 b.smoother[c].prime (b.expandUp ? 0.0f : (float) amount);   // into Up: start neutral, cut carried
@@ -526,6 +526,13 @@ void DynamicsCore::computeChunk (const float* const* mainIn, int nCh,
                         gr[0] = unlink * gr[0] + link * deepest;
                         gr[1] = unlink * gr[1] + link * deepest;
                     }
+
+                    // Test hook (SPEC 10.2 replay): on the Precision path the trace holds the smoother's
+                    // target in dB; on the FET / Opto path (below) the detector level fed to the model.
+                    if (levelTrace != nullptr)
+                        for (int c = 0; c < nCh; ++c)
+                            if (float* dst = levelTrace->data[bi][c]; dst != nullptr && levelTrace->position + j < levelTrace->capacity)
+                                dst[levelTrace->position + j] = gr[c];
 
                     const float a = activityBuffer[j];
                     const bool carrying = b.carryLeft > 0;
