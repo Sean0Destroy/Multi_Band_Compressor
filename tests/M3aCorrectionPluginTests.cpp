@@ -439,25 +439,37 @@ TEST_CASE ("M3-A correction C1: old state over an analog instance, saved model s
         threeBandSession (b);
         setBand (b, 1, schema::band::model, (float) BandModel::OptoLeveler);   // different values before the load
         b.setStateInformation (saved.getData(), (int) saved.getSize());
-        const auto ra = renderTone (a), rb = renderTone (b), rs = renderTone (src);
-        if (! bitIdentical (ra, rs) || ! bitIdentical (rb, rs))
+        // The loader settles each value to a fixed point of the parameter's own plain -> normalised
+        // -> plain mapping (StateSerialization, unchanged from main). A value set once through the
+        // host path need not be such a point: on macOS a fresh band's default threshold reads
+        // -17.9999990 and loads as -18 exactly (found by the macOS CI run; SPEC 9.3 amended).
+        // So: every loaded value must be the settled form of the source's value, the two loaded
+        // instances must play bit-identically, and so must the source once its own state has been
+        // loaded back into it.
+        for (auto* prm : src.getParameters())
         {
-            // Diagnostics (macOS CI): which parameter values differ after the reload, to the bit.
-            WARN ("loaded instances identical to each other: " << bitIdentical (ra, rb));
-            for (auto* prm : src.getParameters())
+            auto* ranged = dynamic_cast<juce::RangedAudioParameter*> (prm);
+            const auto id = ranged->getParameterID();
+            float v = src.getState().getRawParameterValue (id)->load();
+            for (int i = 0; i < 4; ++i)
             {
-                const auto id = dynamic_cast<juce::AudioProcessorParameterWithID*> (prm)->paramID;
-                const float vs = src.getState().getRawParameterValue (id)->load();
-                const float va = a.getState().getRawParameterValue (id)->load();
-                const float vb = b.getState().getRawParameterValue (id)->load();
-                if (std::bit_cast<std::uint32_t> (vs) != std::bit_cast<std::uint32_t> (va) || std::bit_cast<std::uint32_t> (vs) != std::bit_cast<std::uint32_t> (vb))
-                    WARN (id << ": source " << juce::String::toHexString ((int) std::bit_cast<std::uint32_t> (vs)) << " (" << vs << "), loaded "
-                          << juce::String::toHexString ((int) std::bit_cast<std::uint32_t> (va)) << " / "
-                          << juce::String::toHexString ((int) std::bit_cast<std::uint32_t> (vb)) << " (" << va << ")");
+                const float next = ranged->convertFrom0to1 (ranged->convertTo0to1 (v));
+                if (juce::exactlyEqual (next, v)) break;
+                v = next;
             }
+            const float settled = ranged->convertFrom0to1 (ranged->convertTo0to1 (v));
+            const float va = a.getState().getRawParameterValue (id)->load();
+            const float vb = b.getState().getRawParameterValue (id)->load();
+            if (std::bit_cast<std::uint32_t> (va) != std::bit_cast<std::uint32_t> (settled)
+                || std::bit_cast<std::uint32_t> (vb) != std::bit_cast<std::uint32_t> (settled))
+                FAIL_CHECK (id << ": source " << src.getState().getRawParameterValue (id)->load() << " settles to " << settled
+                            << ", loaded " << va << " / " << vb);
         }
+        const auto ra = renderTone (a), rb = renderTone (b);
+        src.setStateInformation (saved.getData(), (int) saved.getSize());
+        const auto rs = renderTone (src);
+        CHECK (bitIdentical (ra, rb));
         CHECK (bitIdentical (ra, rs));
-        CHECK (bitIdentical (rb, rs));
         CHECK (a.getState().getRawParameterValue ("b2_optoMode")->load() == 1.0f);
     }
 

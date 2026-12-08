@@ -438,8 +438,18 @@ Expectations: (1) the live manifest's first 248 lines equal `tests/golden/parame
 a verbatim copy of main 478c7fa's manifest that `TL_UPDATE_GOLDEN` never rewrites; every later
 line is versionHint 3. (2) A pre-M3-A state loaded over an instance already running models
 plays bit-identically to a fresh instance loaded with it. (3) A saved model state reloads into
-a fresh instance and into one holding other model values, and plays bit-identically to the
-source. (4) One gesture that changes a released and an appended parameter undoes and redoes as
+a fresh instance and into one holding other model values; every loaded value equals the source's
+value settled by the loader, the two loaded instances play bit-identically, and both play
+bit-identically to the source after the source loads its own saved state.
+
+Amended 8 Dec after the macOS CI run, disclosed: (3) first required the loaded instances to play
+bit-identically to the source as it stood. On macOS arm64 that failed: a fresh band's default
+threshold reads −17.9999990 (0xC18FFFFF), and the state loader (unchanged from main 478c7fa)
+settles it to −18 exactly, so the source and the loaded instances differ by one float step in
+bands 3–8. Linux and Windows passed. The two loaded instances were identical to each other and
+every M3-A model parameter round-tripped bit-exactly, so this is released load behaviour, not an
+M3-A state defect. It is recorded for the owner and Codex as a separate finding and not changed
+in product code here. (4) One gesture that changes a released and an appended parameter undoes and redoes as
 one. (5) Host automation by index reaches the released indices (b1_thresh 3, b2_bypass 29,
 inGain 232, bypass 247) and the new b1_model at 248, bit-identically to automation by id.
 

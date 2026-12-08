@@ -44,6 +44,18 @@ checks.
 | C1 parameter order | plugin, golden file | each band's 6 new rows inserted after its released rows: 217 of the 248 released parameters at a different index (from index 29, `b2_bypass`) | released 248 parameters in their original order (main's golden, verbatim); 48 new rows at 248–295 | PASS |
 | C1 old state over a model instance, saved model state, undo/redo, automation by index | plugin | n/a (new tests) | old state over a FET instance renders bit-identically to a fresh load; model state round trip; undo/redo across `b1_thresh` and `b1_model`; automation at indices 3, 29, 232, 247, 248 reaches the right parameter | PASS |
 
+Separate finding, macOS arm64 only (CI run 47974805983 on adc8b70; diagnostics in run
+47977297536 on b907bfe). The C1 saved-state check first compared loaded instances against the
+source as it stood. On macOS a fresh band's default threshold reads −17.9999990 (0xC18FFFFF); the
+state loader, unchanged from main 478c7fa, settles each value to a fixed point of its own
+normalise/denormalise mapping and loads it as −18 exactly, so bands 3–8 differed by one float
+step and the renders differed. Linux and Windows passed. The two loaded instances were identical,
+and every M3-A model parameter round-tripped bit-exactly. This is released load behaviour that
+predates M3-A, so it was not changed in product code; SPEC §9.3 (3) was amended with disclosure to
+compare settled values, loaded against loaded, and loaded against the source after it reloads its
+own state. Whether a fresh instance should settle its defaults the same way is a question for the
+owner and the Codex review (a released-behaviour change).
+
 D1 is measured on the band's gain traces, not the audio: the destination model's own movement is
 removed by a control band that was on the destination model from the start and whose Range opens
 at the switch, so what remains is the carried gain alone. Blend's overlap stage re-seeds when a

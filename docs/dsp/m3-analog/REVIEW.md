@@ -97,7 +97,11 @@ platform specific; compare on one machine.
    any path where a reset or prepare should, or should not, snap the effective Range.
 8. **Tunables** (SPEC "tunable" numbers: Opto time constants and memory, FET sustain, colour
    curve) are first guesses for listening, not measurements of hardware.
-9. **Platforms.** All measurements are Linux x86_64 GCC 13. macOS arm64, Windows x64, sanitizers
+9. **Saved state on macOS (pre-existing, not M3-A).** A fresh band's default threshold reads
+   −17.9999990 on macOS arm64 and loads back as −18 exactly, because the released loader settles
+   values (EVIDENCE.md, "Separate finding"). Sound difference is one float step in threshold;
+   left unchanged. Check: should a fresh instance settle its defaults the same way?
+10. **Platforms.** All measurements are Linux x86_64 GCC 13. macOS arm64, Windows x64, sanitizers
    and validators come only from CI (below).
 
 ## CI
