@@ -32,9 +32,13 @@ inline constexpr double kNeutralV = 1.0e-7;     // divider-domain reduction belo
 inline bool sameBits (double a, double b) noexcept { return std::bit_cast<std::uint64_t> (a) == std::bit_cast<std::uint64_t> (b); }
 inline bool isZero (double x) noexcept { return (std::bit_cast<std::uint64_t> (x) << 1) == 0u; }
 
-inline double dbToV (double grDb) noexcept   { return std::pow (10.0, grDb / 20.0) - 1.0; }
-inline double vToDb (double v) noexcept      { return 20.0 * std::log10 (1.0 + v); }
-inline double linToDb (double lin) noexcept  { return 20.0 * std::log10 (std::max (lin, kLevelFloorLin)); }
+// exp/log forms: a fraction of the cost of pow/log10 (and of expm1/log1p, whose extra precision
+// near 0 is not needed: v below kNeutralV is treated as exactly neutral).
+inline constexpr double kNeperPerDb = 0.11512925464970228;   // ln(10) / 20
+inline constexpr double kDbPerNeper = 8.6858896380650366;    // 20 / ln(10)
+inline double dbToV (double grDb) noexcept   { return std::exp (grDb * kNeperPerDb) - 1.0; }
+inline double vToDb (double v) noexcept      { return kDbPerNeper * std::log (1.0 + v); }
+inline double linToDb (double lin) noexcept  { return kDbPerNeper * std::log (std::max (lin, kLevelFloorLin)); }
 
 /** Giannoulis soft knee on the over-threshold level z (dB): 0 below, (z + W/2)^2 / 2W inside, z above. */
 inline double softKnee (double z, double w) noexcept
@@ -92,8 +96,8 @@ public:
     static constexpr double kSustainMax = 1.5;            // release up to (1 + max) times slower (tunable)
 
     void prepare (double sampleRate) noexcept { fs = sampleRate > 0.0 ? sampleRate : 48000.0; dirty = true; }
-    void reset() noexcept { g = 0.0; s = 0.0; holdCount = 0; }
-    void prime (double grDb) noexcept { g = std::max (0.0, grDb); s = 0.0; holdCount = 0; }
+    void reset() noexcept { g = 0.0; vg = 0.0; s = 0.0; holdCount = 0; }
+    void prime (double grDb) noexcept { g = std::max (0.0, grDb); vg = analog::dbToV (g); s = 0.0; holdCount = 0; }
 
     void setParameters (int ratioIndex, double attackUs, double releaseMs, double thresholdDb, double rangeDb) noexcept
     {
@@ -134,15 +138,17 @@ public:
         {
             const double next = diag.feedForward ? g + alpha * (target - g)
                                                  : analog::implicitAttack ((1.0 - alpha) * g, alpha, k, q, knee);
-            g = std::min (std::max (next, g), rngDb);
+            const double gn = std::min (std::max (next, g), rngDb);
+            if (! analog::sameBits (gn, g)) { g = gn; vg = analog::dbToV (g); }
         }
         else
         {
-            const double v = analog::dbToV (g);
-            const double vt = analog::dbToV (std::max (0.0, target));
+            // Release in the divider domain; vg is dbToV (g), kept with g.
+            const double vt = target > 0.0 ? analog::dbToV (target) : 0.0;
             const double b = releaseB / (1.0 + kSustainMax * (diag.pinSustain ? 0.0 : s));
-            const double vn = v + b * (vt - v);
-            g = vn < analog::kNeutralV ? 0.0 : analog::vToDb (vn);
+            const double vn = vg + b * (vt - vg);
+            if (vn < analog::kNeutralV) { g = 0.0; vg = 0.0; }
+            else { vg = vn; g = analog::vToDb (vn); }
         }
 
         // Programme-dependent release: rises while the signal holds the reduction.
@@ -175,7 +181,7 @@ private:
     double attUs = 250.0, relMs = 250.0, thrDb = -18.0, rngDb = 24.0;
     double k = 3.0, thrEff = -18.0, knee = 6.0, kneeStartLin = 0.0;
     double alpha = 1.0, releaseB = 1.0, sustainRiseB = 1.0, sustainFallB = 1.0;
-    double g = 0.0, s = 0.0;
+    double g = 0.0, vg = 0.0, s = 0.0;
     int holdCount = 0;
 };
 
@@ -201,11 +207,12 @@ public:
     static constexpr double kLimitRatio = 20.0, kLimitKneeDb = 6.0;
 
     void prepare (double sampleRate) noexcept { fs = sampleRate > 0.0 ? sampleRate : 48000.0; dirty = true; }
-    void reset() noexcept { gf = 0.0; vs = 0.0; m = 0.0; g = 0.0; }
+    void reset() noexcept { gf = 0.0; vf = 0.0; vs = 0.0; m = 0.0; g = 0.0; }
     void prime (double grDb) noexcept
     {
         reset();
         gf = std::max (0.0, grDb);
+        vf = analog::dbToV (gf);
         g = gf;
     }
 
@@ -231,10 +238,15 @@ public:
             return 0.0;
 
         const double q = analog::linToDb (level) - thrDb;
-        const double gs = vs > 0.0 ? analog::vToDb (kSlowShare * vs) : 0.0;
+        // The slow part in dB, only when it can matter: it exceeds the fast part exactly when its
+        // divider value does (the log is skipped otherwise; see the attack branch).
+        const double vSlowNow = kSlowShare * vs;
+        const bool slowDominates = vs > 0.0 && vSlowNow > vf;
+        double gs = slowDominates ? analog::vToDb (vSlowNow) : -1.0;
+        const auto slowDb = [&]() noexcept { if (gs < 0.0) gs = vs > 0.0 ? analog::vToDb (vSlowNow) : 0.0; return gs; };
 
         // Fast component. The output-referred level includes whichever part dominates.
-        const double fbNow = diag.feedForward ? 0.0 : std::max (gf, gs);
+        const double fbNow = diag.feedForward ? 0.0 : (slowDominates ? gs : gf);
         const double kGain = diag.feedForward ? (1.0 - 1.0 / (k + 1.0)) : k;
         const double target = std::min (kGain * analog::softKnee (q - fbNow, knee), rngDb);
 
@@ -246,20 +258,20 @@ public:
             else
             {
                 next = analog::implicitAttack ((1.0 - alpha) * gf, alpha, k, q, knee);
-                if (next < gs)   // the slow part dominates: constant feedback level
+                if (slowDominates ? next < gs : (next < gf && next < slowDb()))   // the slow part dominates: constant feedback level
                     next = (1.0 - alpha) * gf + alpha * std::min (k * analog::softKnee (q - gs, knee), rngDb);
             }
-            gf = std::min (std::max (next, gf), rngDb);
+            const double gn = std::min (std::max (next, gf), rngDb);
+            if (! analog::sameBits (gn, gf)) { gf = gn; vf = analog::dbToV (gf); }
         }
         else
         {
-            const double v = analog::dbToV (gf);
-            const double vt = analog::dbToV (std::max (0.0, target));
-            const double vn = v + fastReleaseB * (vt - v);
-            gf = vn < analog::kNeutralV ? 0.0 : analog::vToDb (vn);
+            // vf is dbToV (gf), kept with gf.
+            const double vt = target > 0.0 ? analog::dbToV (target) : 0.0;
+            const double vn = vf + fastReleaseB * (vt - vf);
+            if (vn < analog::kNeutralV) { gf = 0.0; vf = 0.0; }
+            else { vf = vn; gf = analog::vToDb (vn); }
         }
-
-        const double vf = analog::dbToV (gf);
 
         if (! diag.disableOpticalHistory)
         {
@@ -278,16 +290,17 @@ public:
             m += (e > m ? memChargeB : memDecayB) * (e - m);
         }
 
-        const double v = std::max (vf, kSlowShare * vs);
-        if (v < analog::kNeutralV && vs < analog::kNeutralV)
+        const double vSlow = kSlowShare * vs;
+        if (std::max (vf, vSlow) < analog::kNeutralV && vs < analog::kNeutralV)
         {
             g = 0.0;
             gf = 0.0;
+            vf = 0.0;
             vs = 0.0;
             if (m < 1.0e-6) m = 0.0;
         }
         else
-            g = std::min (analog::vToDb (v), rngDb);
+            g = std::min (vf >= vSlow ? gf : gs1 (vSlow), rngDb);   // gf is already vToDb (vf)
 
         return g;
     }
@@ -314,7 +327,9 @@ private:
     double thrDb = -18.0, rngDb = 24.0;
     double k = 2.0, knee = 10.0, kneeStartLin = 0.0;
     double alpha = 1.0, fastReleaseB = 1.0, slowChargeB = 1.0, memChargeB = 1.0, memDecayB = 1.0;
-    double gf = 0.0, vs = 0.0, m = 0.0, g = 0.0;
+    static double gs1 (double v) noexcept { return analog::vToDb (v); }
+
+    double gf = 0.0, vf = 0.0, vs = 0.0, m = 0.0, g = 0.0;
 };
 
 // ============================================================================================
@@ -336,8 +351,12 @@ struct ModelColourCurve
     }
     double antiderivative (double u) const noexcept
     {
-        const double t = std::tanh (kappa * u);
-        return logCosh (kappa * u) / (kappa * kappa) + (even / kappa) * (u - t / kappa) - 0.5 * u * u;
+        // One exp serves both tanh and ln cosh: with e = exp(-2|z|), tanh|z| = (1 - e) / (1 + e)
+        // and ln cosh z = |z| + ln(1 + e) - ln 2.
+        const double z = kappa * u, a = std::abs (z), e = std::exp (-2.0 * a);
+        const double t = std::copysign ((1.0 - e) / (1.0 + e), z);
+        const double lc = a + std::log (1.0 + e) - 0.69314718055994530942;
+        return lc / (kappa * kappa) + (even / kappa) * (u - t / kappa) - 0.5 * u * u;
     }
     /** ADAA residue between the previous and the current input (with the previous H supplied). */
     double adaa (double x, double xPrev, double h, double hPrev) const noexcept

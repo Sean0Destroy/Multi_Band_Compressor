@@ -50,7 +50,8 @@ set(TL_TEST_SOURCES
     BandDirectionTests.cpp
     LegacyRenderTests.cpp
     AnalogModelTests.cpp
-    BandModelTests.cpp)
+    BandModelTests.cpp
+    M3aRenderKit.cpp)
 
 add_executable(tl_tests ${TL_TEST_SOURCES})
 

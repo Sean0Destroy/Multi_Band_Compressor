@@ -87,14 +87,21 @@ int main (int argc, char** argv)
     std::printf ("Tone Legion Multiband benchmark: fs %.0f Hz, block %d, stereo, %.1f s audio x %d (median)\n", fs, block, seconds, repeats);
     std::printf ("Indicative only on shared or virtualised machines.\n\n");
 
-    struct Scenario { const char* name; int bands; float thresh; int detMode; bool linkHalf; bool overlapBlend = false; float character = 0.0f; };
+    struct Scenario { const char* name; int bands; float thresh; int detMode; bool linkHalf; bool overlapBlend = false; float character = 0.0f;
+                     int model = 0; float modelColour = 50.0f; };   // model: 0 Precision, 1 FET, 2 Opto, 3 alternating FET/Opto
     for (auto sc : { Scenario { "processor, 8 bands, compressing (peak)", 8, -30.0f, 0, false },
                      Scenario { "processor, 8 bands, compressing (peak), overlap Blend", 8, -30.0f, 0, false, true },
                      Scenario { "processor, 8 bands, compressing (peak), character 50%", 8, -30.0f, 0, false, false, 50.0f },
                      Scenario { "processor, 8 bands, compressing (blend, link 50%)", 8, -30.0f, 2, true },
                      Scenario { "processor, 8 bands, below threshold", 8, 12.0f, 0, false },
                      Scenario { "processor, 1 band, compressing (peak)", 1, -30.0f, 0, false },
-                     Scenario { "processor, 0 bands (pass-through)", 0, 0.0f, 0, false } })
+                     Scenario { "processor, 0 bands (pass-through)", 0, 0.0f, 0, false },
+                     Scenario { "processor, 8 bands FET Classic, colour 0%", 8, -30.0f, 0, false, false, 0.0f, 1, 0.0f },
+                     Scenario { "processor, 8 bands FET Classic, colour 50%", 8, -30.0f, 0, false, false, 0.0f, 1, 50.0f },
+                     Scenario { "processor, 8 bands Opto Leveler, colour 0%", 8, -30.0f, 0, false, false, 0.0f, 2, 0.0f },
+                     Scenario { "processor, 8 bands Opto Leveler, colour 50%", 8, -30.0f, 0, false, false, 0.0f, 2, 50.0f },
+                     Scenario { "processor, 8 bands FET/Opto mixed, colour 50%, Blend", 8, -30.0f, 0, false, true, 0.0f, 3, 50.0f },
+                     Scenario { "processor, 8 bands FET, colour 50%, character 50%", 8, -30.0f, 0, false, false, 50.0f, 1, 50.0f } })
     {
         tl::PluginProcessor p;
         for (int i = 0; i < sc.bands; ++i) p.getBandSlots().createBand();
@@ -104,6 +111,11 @@ int main (int argc, char** argv)
             setBand (p, s, "detMode", (float) sc.detMode);
             if (sc.linkHalf) setBand (p, s, "link", 50.0f);
             if (sc.character > 0.0f) setBand (p, s, "character", sc.character);
+            if (sc.model > 0)
+            {
+                setBand (p, s, "model", (float) (sc.model == 3 ? 1 + (s % 2) : sc.model));
+                setBand (p, s, "modelColour", sc.modelColour);
+            }
         }
         if (sc.overlapBlend) setGlobal (p, "overlapMode", 1.0f);
         p.setRateAndBufferSizeDetails (fs, block);
