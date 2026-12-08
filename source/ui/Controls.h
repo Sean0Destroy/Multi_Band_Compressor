@@ -49,6 +49,13 @@ public:
 
     /** Colour a lit button shows: ice, or amber for bypass and listen (buttonOnColourId). */
     static juce::Colour onColour (const juce::Button&);
+
+    /** Keyboard-focus ring of a segment cell. Filled switches: background ring on the lit pill,
+        cyan on an unlit cell. Outlined switches (the analyzer's view tabs) draw their selection as
+        a cyan edge, so a cyan focus ring would make a focused unlit tab look selected and a
+        background ring would erase the lit tab's edge: there the ring is ivory and inset. */
+    struct FocusRing { juce::Colour colour; float inset; };
+    static FocusRing segmentFocusRing (bool lit, bool outlined) noexcept;
 };
 
 /** A legend: upper case, tracked Jost. Its text keeps the case it was given (tests and screen
@@ -86,6 +93,9 @@ public:
                        const juce::String& captionText, const juce::String& accessibleTitle,
                        juce::Colour accentColour);
     void clearParameter();
+    /** Changes the legend and the accessible title without rebinding (a model renames a shared
+        control, e.g. Threshold shown as Peak Reduction). */
+    void setCaption (const juce::String& captionText, const juce::String& accessibleTitle);
     /** Legend drawn in place of the caption text (which screen readers and tests still see). */
     void setShortCaption (const juce::String& t) { caption.setShortText (t); }
     /** Legend drawn only when the caption does not fit the knob's width. */
@@ -222,11 +232,41 @@ public:
     /** `displayTexts` replaces the cell texts (same count as the choices); empty: the choices. */
     void setParameter (juce::AudioProcessorValueTreeState&, const juce::String& paramId,
                        const juce::String& accessibleTitle, const juce::StringArray& displayTexts = {});
+    /** Unbinds: the cells stay, nothing is lit, a click changes nothing. */
+    void clearParameter();
+    /** Called after a click has been written to the parameter (onChange is the binding's own). */
+    std::function<void (int index)> onUserChange;
 
 private:
     std::unique_ptr<juce::ParameterAttachment> attachment;
 
     JUCE_DECLARE_NON_COPYABLE_WITH_LEAK_DETECTOR (ParamSegment)
+};
+
+/** A choice parameter as a segmented switch with its legend above (stepped FET ratios, Opto
+    mode): the same footprint as a ParamCombo, so it takes a drop-down's place in a row. */
+class ParamSwitch final : public juce::Component
+{
+public:
+    explicit ParamSwitch (bool monoCells = false);
+
+    void setParameter (juce::AudioProcessorValueTreeState&, const juce::String& paramId,
+                       const juce::String& captionText, const juce::String& accessibleTitle,
+                       const juce::StringArray& displayTexts = {});
+    void clearParameter() { segment.clearParameter(); }
+
+    ParamSegment& getSegment() noexcept { return segment; }
+    const CaptionLabel& getCaption() const noexcept { return caption; }
+    void setTooltip (const juce::String& t) { segment.setTooltip (t); }
+
+    void resized() override;
+    void enablementChanged() override { caption.setEnabled (isEnabled()); segment.setEnabled (isEnabled()); }
+
+private:
+    CaptionLabel caption;
+    ParamSegment segment;
+
+    JUCE_DECLARE_NON_COPYABLE_WITH_LEAK_DETECTOR (ParamSwitch)
 };
 
 /** Bool parameter as a latching text button (lit = parameter true). */

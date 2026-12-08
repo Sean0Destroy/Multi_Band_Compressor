@@ -9,9 +9,9 @@ namespace tl::ui
 {
 /** One compact band card, permanently tied to a parameter slot (1..8). The editor only shows the
     cards of used slots. Header (slot chip, name by frequency, range; selects the band), the
-    gain-reduction ladder, the band's compressor model (read-only: Precision is the only model
-    built), then bypass and remove. The dynamics controls live in the inspector of the selected
-    band. */
+    gain-reduction ladder, the band's compressor model selector (bound to bN_model, the same
+    parameter as the inspector's model switch), then bypass and remove. The dynamics controls live
+    in the inspector of the selected band. */
 class BandColumn final : public juce::Component
 {
 public:
@@ -49,10 +49,12 @@ public:
     void resized() override;
     void mouseDown (const juce::MouseEvent&) override;
 
-    /** The compressor model shown on the card. Read-only: the engine has one per-band
-        compressor today (no model parameter exists), so the card says so instead of offering
-        a choice it cannot make. */
-    static juce::String getModelText() { return "Precision"; }
+    /** The card's model selector: a compact drop-down bound to bN_model (PRECISION, FET CLASSIC,
+        OPTO LEVELER), drawn as the recessed pill of the approved card. */
+    juce::ComboBox& getModelSelector() noexcept { return modelBox; }
+    /** The model as the card shows it, e.g. "FET CLASSIC". */
+    juce::String getModelText() const { return modelBox.getText(); }
+    static const juce::StringArray& modelLabels();
 
     static constexpr int headerHeight = 44;
 
@@ -71,16 +73,22 @@ private:
     std::atomic<float>* fLo = nullptr;
     std::atomic<float>* fHi = nullptr;
     std::atomic<float>* bypassValue = nullptr;
-    std::atomic<float>* modelValue = nullptr;     // schema v3: Ratio / Attack / Release are greyed under a model
     bool selected = false, bypassedLook = false;
-    int shownModel = -1;
     juce::String shownRange, shownName;
 
+    /** A ComboBox whose text is drawn tracked like the card's other legends. */
+    struct ModelBox final : public juce::ComboBox
+    {
+        void paintOverChildren (juce::Graphics&) override;
+    };
+
     Header select { *this };
+    ModelBox modelBox;
+    std::unique_ptr<juce::AudioProcessorValueTreeState::ComboBoxAttachment> modelAttachment;
     ParamToggle bypass;
     juce::TextButton remove;
     GrBar grBar;
-    juce::Rectangle<int> grLegendBounds, modelBounds;
+    juce::Rectangle<int> grLegendBounds;
 
     JUCE_DECLARE_NON_COPYABLE_WITH_LEAK_DETECTOR (BandColumn)
 };

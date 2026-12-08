@@ -56,7 +56,11 @@ void RoutingView::refresh (const std::vector<int>& columnOrder)
         r.slot = slot;
         r.bandLoHz = value (slot, schema::band::fLo);
         r.bandHiHz = value (slot, schema::band::fHi);
-        r.external = choice (slot, schema::band::scSource, 1) == 1;
+        // FET Classic and Opto Leveler detect the main input whatever Source says
+        // (dsp::effectiveBandSettings): the wire follows the engine, the stored choice is kept.
+        r.model = choice (slot, schema::band::model, 2);
+        r.externalKept = r.model != 0 && choice (slot, schema::band::scSource, 1) == 1;
+        r.external = r.model == 0 && choice (slot, schema::band::scSource, 1) == 1;
         r.channel = choice (slot, schema::band::scChan, juce::jmax (0, (int) channelNames().size() - 1));
         r.detLoHz = r.bandLoHz;
         r.detHiHz = r.bandHiHz;
@@ -121,7 +125,10 @@ juce::String RoutingView::channelText (const Route& r)
     const auto& names = channelNames();
     if (names.empty())
         return {};
-    return juce::String (names[(size_t) juce::jlimit (0, (int) names.size() - 1, r.channel)]);
+    auto text = juce::String (names[(size_t) juce::jlimit (0, (int) names.size() - 1, r.channel)]);
+    if (r.externalKept)
+        text << (r.model == 1 ? "  (FET: main input)" : "  (Opto: main input)");
+    return text;
 }
 
 juce::String RoutingView::sidechainStateText() const
@@ -151,6 +158,7 @@ void RoutingView::updateDescription()
     for (const auto& r : routes)
         lines.add ("Band " + juce::String (r.slot) + " detects " + (r.external ? "the sidechain" : "the main input")
                    + ", " + rangeText (r) + ", " + channelText (r)
+                   + (r.externalKept ? ", the external source is kept but its compressor model detects the main input" : "")
                    + (r.sidechainMissing ? ". Sidechain not connected: this band is not compressing" : ""));
     setDescription (lines.joinIntoString (". ") + ".");
 }

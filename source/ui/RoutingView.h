@@ -27,7 +27,9 @@ public:
     {
         int slot = 0;
         float bandLoHz = 0.0f, bandHiHz = 0.0f;
-        bool external = false;              // scSource
+        bool external = false;              // the detector listens to the sidechain (scSource External, Precision only)
+        int model = 0;                      // bN_model: 0 Precision, 1 FET Classic, 2 Opto Leveler
+        bool externalKept = false;          // scSource is External but the model forces the main input
         int rangeMode = schema::scModeOwn;  // scMode as the DSP applies it (a reference to a slot that does not exist is Own)
         int refSlot = 0;                    // for rangeMode == Band
         bool refUsed = false;               // the referenced slot is a used band

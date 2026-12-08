@@ -54,7 +54,8 @@ set(TL_TEST_SOURCES
     BandModelTests.cpp
     M3aCorrectionTests.cpp
     M3aCorrectionPluginTests.cpp
-    M3aRenderKit.cpp)
+    M3aRenderKit.cpp
+    ModelUiTests.cpp)
 
 add_executable(tl_tests ${TL_TEST_SOURCES})
 

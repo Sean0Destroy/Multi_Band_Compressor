@@ -111,8 +111,9 @@ std::vector<juce::String> interactiveIds (juce::Component& root)
 }
 
 // The band parameters the engine implements today (PluginProcessor::readEngineSettings).
-// The compact band card carries only the band's bypass; its dynamics live in the inspector.
-const std::vector<const char*> kColumnSuffixes { schema::band::bypass };
+// The compact band card carries the band's bypass and its compressor model (the same model
+// parameter as the inspector's switch); its dynamics live in the inspector.
+const std::vector<const char*> kColumnSuffixes { schema::band::bypass, schema::band::model };
 const std::vector<const char*> kInspectorSuffixes { schema::band::thresh, schema::band::ratio, schema::band::attack, schema::band::release,
                                                     schema::band::fLo, schema::band::fHi, schema::band::width, schema::band::knee,
                                                     schema::band::range, schema::band::makeup, schema::band::mix,
@@ -209,8 +210,7 @@ TEST_CASE ("Editor binding audit: every widget is a parameter or a documented ac
                                                "action_presetPrevious", "action_presetNext", "action_presetMenu",
                                                "action_presetSave", "action_abA", "action_abB",
                                                "action_inspectorTab_band", "action_inspectorTab_detector",
-                                               "action_inspectorTab_timing", "action_inspectorTab_model", "action_soloBand", "action_listenBand",
-                                               "action_compressorModel",
+                                               "action_inspectorTab_timing", "action_soloBand", "action_listenBand",
                                                "action_viewSpectrum", "action_viewDynamics", "action_viewSidechain" };
     for (int slot = 1; slot <= schema::kActiveSlots; ++slot)
     {
@@ -943,65 +943,6 @@ TEST_CASE ("Editor inspector: tabs, routing enablement and the sidechain warning
     CHECK_FALSE (control<juce::Button> (ed, "action_inspectorTab_band").isVisible());
 }
 
-TEST_CASE ("Editor inspector: Model tab, contextual model controls and greyed Precision controls", "[ui][editor][m3a]")
-{
-    Rig r;
-    REQUIRE (r.editor != nullptr);
-    auto& ed = *r.editor;
-    auto& insp = ed.getInspector();
-    for (int i = 0; i < 2; ++i) r.proc.getBandSlots().createBand();
-    ed.refreshFromProcessor();
-    ed.selectSlot (2);
-
-    auto& modelCombo = control<juce::ComboBox> (ed, id (2, schema::band::model));
-    auto& fetRatio = control<juce::ComboBox> (ed, id (2, schema::band::fetRatio));
-    auto& optoMode = control<juce::ComboBox> (ed, id (2, schema::band::optoMode));
-    auto& fetAttack = control<juce::Slider> (ed, id (2, schema::band::fetAttack));
-    auto& colour = control<juce::Slider> (ed, id (2, schema::band::modelColour));
-    auto& ratio = control<juce::Slider> (ed, id (2, schema::band::ratio));
-    auto& knee = control<juce::Slider> (ed, id (2, schema::band::knee));
-
-    CHECK_FALSE (modelCombo.getParentComponent()->isVisible());
-    click (ed, "action_inspectorTab_model");
-    CHECK (insp.getTab() == ui::BandInspector::Tab::Model);
-    CHECK (modelCombo.getParentComponent()->isVisible());
-    CHECK (modelCombo.getTitle() == "Band 2 Compressor Model");
-    CHECK (fetAttack.getTextFromValue (250.0) == juce::String::fromUTF8 ("250 \xc2\xb5s"));
-
-    // Precision (the default): every Precision control is live, the model controls are greyed.
-    CHECK (ratio.isEnabled());
-    CHECK (knee.isEnabled());
-    CHECK_FALSE (fetRatio.isEnabled());
-    CHECK_FALSE (optoMode.isEnabled());
-    CHECK_FALSE (colour.isEnabled());
-
-    // FET Classic: its own controls are live; Ratio / Knee are greyed but keep their values.
-    const float ratioBefore = r.proc.getState().getRawParameterValue (id (2, schema::band::ratio))->load();
-    setPlain (r.proc, id (2, schema::band::model), 1.0f);
-    ed.refreshFromProcessor();
-    CHECK (fetRatio.isEnabled());
-    CHECK (fetAttack.isEnabled());
-    CHECK_FALSE (optoMode.isEnabled());
-    CHECK (colour.isEnabled());
-    CHECK_FALSE (ratio.isEnabled());
-    CHECK_FALSE (knee.isEnabled());
-    CHECK (r.proc.getState().getRawParameterValue (id (2, schema::band::ratio))->load() == ratioBefore);
-
-    // Opto Leveler: its mode is live, the FET controls are greyed.
-    setPlain (r.proc, id (2, schema::band::model), 2.0f);
-    ed.refreshFromProcessor();
-    CHECK (optoMode.isEnabled());
-    CHECK_FALSE (fetRatio.isEnabled());
-    CHECK_FALSE (ratio.isEnabled());
-
-    // Back to Precision: everything returns.
-    setPlain (r.proc, id (2, schema::band::model), 0.0f);
-    ed.refreshFromProcessor();
-    CHECK (ratio.isEnabled());
-    CHECK (knee.isEnabled());
-    CHECK_FALSE (colour.isEnabled());
-}
-
 TEST_CASE ("Editor master strip: automatic gain read-out, colour, clipper and overlap switches", "[ui][editor]")
 {
     Rig r;
@@ -1658,7 +1599,7 @@ TEST_CASE ("Editor layout: eight bands fit without overlap and controls keep the
             REQUIRE (c != nullptr);
             CHECK (c->getWidth() >= 32);
             CHECK (c->getHeight() >= 20);
-            CHECK (ed.getInspector().getLocalBounds().contains (c->getBoundsInParent().translated (c->getParentComponent()->getX(), c->getParentComponent()->getY())));
+            CHECK (ed.getInspector().getLocalBounds().contains (ed.getInspector().getLocalArea (c->getParentComponent(), c->getBoundsInParent())));
         }
     }
 }
@@ -1920,45 +1861,6 @@ TEST_CASE ("Editor display tabs: one view at a time, never saved, each fed by re
     CHECK (r.editor->getView() == ui::PluginEditor::View::Spectrum);
 }
 
-TEST_CASE ("Editor inspector: the compressor model switch tells the truth", "[ui][editor][model]")
-{
-    Rig r;
-    REQUIRE (r.editor != nullptr);
-    auto& ed = *r.editor;
-    REQUIRE (r.proc.getBandSlots().createBand() == 1);
-    ed.refreshFromProcessor();
-    ed.selectSlot (1);
-    const auto before = r.proc.getState().copyState().toXmlString();
-
-    auto& model = ed.getInspector().getModelSwitch();
-    REQUIRE (model.getNumItems() == 3);
-    CHECK (model.getItemText (0) == "Precision");
-    CHECK (model.getItemText (1) == "FET Classic");
-    CHECK (model.getItemText (2) == "Opto Leveler");
-    CHECK (model.getSelectedItemIndex() == 0);
-    CHECK (model.isItemEnabled (0));
-    CHECK_FALSE (model.isItemEnabled (1));          // no FET compressor in the engine
-    CHECK_FALSE (model.isItemEnabled (2));          // no opto compressor in the engine
-    CHECK (model.getCell (1)->getTooltip().contains ("not built yet"));
-    CHECK (ui::BandInspector::isModelAvailable (ui::BandInspector::Model::Precision));
-    CHECK_FALSE (ui::BandInspector::isModelAvailable (ui::BandInspector::Model::FetClassic));
-    CHECK_FALSE (ui::BandInspector::isModelAvailable (ui::BandInspector::Model::OptoLeveler));
-
-    // Even a forced selection snaps back and changes no state.
-    model.setSelectedItemIndex (1);
-    CHECK (model.getSelectedItemIndex() == 0);
-    CHECK (r.proc.getState().copyState().toXmlString() == before);
-
-    // The card shows the same, read-only (no drop-down to open).
-    CHECK (ui::BandColumn::getModelText() == "Precision");
-    std::vector<juce::ComboBox*> combos; collect (ed.getColumn (1), combos);
-    CHECK (combos.empty());
-
-    // Precision keeps its real controls: Threshold stays Threshold, Makeup stays Makeup.
-    CHECK (control<juce::Slider> (ed.getInspector(), id (1, schema::band::thresh)).getTitle() == "Band 1 Threshold");
-    CHECK (control<juce::Slider> (ed.getInspector(), id (1, schema::band::makeup)).getTitle() == "Band 1 Makeup");
-}
-
 TEST_CASE ("Editor header: the preset name is centred between its arrows", "[ui][editor][presets]")
 {
     Rig r;
@@ -2028,6 +1930,49 @@ TEST_CASE ("Theme tokens meet the contrast targets", "[ui][theme]")
 
 // Hidden (not run by ctest): renders the editor off-screen to PNG files for visual inspection.
 //   TL_SCREENSHOT_DIR=/some/dir tl_tests "[.screenshot]"
+// The broadband/music fixture (documented in "Editor screenshots"): deterministic, seeded, mono.
+namespace
+{
+struct MusicFixture
+{
+    juce::Random rng { 1234 };
+    double b0 = 0, b1 = 0, b2 = 0, b3 = 0, b4 = 0, b5 = 0, b6 = 0;
+    double hatPrev = 0.0;
+    std::int64_t n = 0;
+    float next()
+    {
+        constexpr double fs = 48000.0, twoPi = juce::MathConstants<double>::twoPi;
+        const double t = (double) n / fs;
+        const double white = rng.nextFloat() * 2.0 - 1.0;
+        b0 = 0.99886 * b0 + white * 0.0555179; b1 = 0.99332 * b1 + white * 0.0750759;
+        b2 = 0.96900 * b2 + white * 0.1538520; b3 = 0.86650 * b3 + white * 0.3104856;
+        b4 = 0.55000 * b4 + white * 0.5329522; b5 = -0.7616 * b5 - white * 0.0168980;
+        const double pink = (b0 + b1 + b2 + b3 + b4 + b5 + b6 + white * 0.5362) * 0.11;
+        b6 = white * 0.115926;
+        double v = 0.22 * pink;
+
+        const double beat = std::fmod (t, 0.5);
+        const double kickPhase = twoPi * (48.0 * beat + (110.0 - 48.0) * 0.04 * (1.0 - std::exp (-beat / 0.04)));
+        v += 0.5 * std::exp (-beat / 0.18) * std::sin (kickPhase);
+
+        const double bassEnv = 0.4 + 0.6 * std::exp (-beat / 0.3);
+        for (int h = 1; h <= 24; ++h)
+            v += bassEnv * 0.16 / h * std::sin (twoPi * 55.0 * h * t);
+
+        for (double f0 : { 220.0, 277.18, 329.63 })
+            for (int h = 1; h <= 6; ++h)
+                v += 0.04 / h * std::sin (twoPi * f0 * h * t + h);
+
+        const double hatBeat = std::fmod (t, 0.125);
+        const double hn = rng.nextFloat() * 2.0 - 1.0;
+        v += 0.12 * std::exp (-hatBeat / 0.025) * (hn - hatPrev) * 0.5;
+        hatPrev = hn;
+        ++n;
+        return (float) v;
+    }
+};
+} // namespace
+
 TEST_CASE ("Editor screenshots", "[.screenshot]")
 {
     const auto dir = juce::SystemStats::getEnvironmentVariable ("TL_SCREENSHOT_DIR", {});
@@ -2258,44 +2203,7 @@ TEST_CASE ("Editor screenshots", "[.screenshot]")
             setPlain (r.proc, id (slot, schema::band::thresh), -30.0f);
         }
 
-        struct MusicFixture
-        {
-            juce::Random rng { 1234 };
-            double b0 = 0, b1 = 0, b2 = 0, b3 = 0, b4 = 0, b5 = 0, b6 = 0;
-            double hatPrev = 0.0;
-            std::int64_t n = 0;
-            float next()
-            {
-                constexpr double fs = 48000.0, twoPi = juce::MathConstants<double>::twoPi;
-                const double t = (double) n / fs;
-                const double white = rng.nextFloat() * 2.0 - 1.0;
-                b0 = 0.99886 * b0 + white * 0.0555179; b1 = 0.99332 * b1 + white * 0.0750759;
-                b2 = 0.96900 * b2 + white * 0.1538520; b3 = 0.86650 * b3 + white * 0.3104856;
-                b4 = 0.55000 * b4 + white * 0.5329522; b5 = -0.7616 * b5 - white * 0.0168980;
-                const double pink = (b0 + b1 + b2 + b3 + b4 + b5 + b6 + white * 0.5362) * 0.11;
-                b6 = white * 0.115926;
-                double v = 0.22 * pink;
-
-                const double beat = std::fmod (t, 0.5);
-                const double kickPhase = twoPi * (48.0 * beat + (110.0 - 48.0) * 0.04 * (1.0 - std::exp (-beat / 0.04)));
-                v += 0.5 * std::exp (-beat / 0.18) * std::sin (kickPhase);
-
-                const double bassEnv = 0.4 + 0.6 * std::exp (-beat / 0.3);
-                for (int h = 1; h <= 24; ++h)
-                    v += bassEnv * 0.16 / h * std::sin (twoPi * 55.0 * h * t);
-
-                for (double f0 : { 220.0, 277.18, 329.63 })
-                    for (int h = 1; h <= 6; ++h)
-                        v += 0.04 / h * std::sin (twoPi * f0 * h * t + h);
-
-                const double hatBeat = std::fmod (t, 0.125);
-                const double hn = rng.nextFloat() * 2.0 - 1.0;
-                v += 0.12 * std::exp (-hatBeat / 0.025) * (hn - hatPrev) * 0.5;
-                hatPrev = hn;
-                ++n;
-                return (float) v;
-            }
-        } music;
+        MusicFixture music;
 
         test::OfflineRenderer renderer (r.proc);
         REQUIRE (renderer.prepare (48000.0, 512, {}));
@@ -2520,4 +2428,204 @@ TEST_CASE ("Inspector: Stereo Mode and Direction captions stay apart at every si
             CHECK (caption->getRight() <= combo->getWidth());
         }
     }
+}
+
+// M3-A integration evidence: the real editor with real model bindings, on the broadband/music
+// fixture, 1360 x 896 at 2x device pixels unless named otherwise. Written to
+// TL_INTEGRATION_SCREENSHOT_DIR, or TL_SCREENSHOT_DIR/integration.
+TEST_CASE ("Integration screenshots: band models in the Soft Glass editor", "[.screenshot]")
+{
+    auto dirPath = juce::SystemStats::getEnvironmentVariable ("TL_INTEGRATION_SCREENSHOT_DIR", {});
+    if (dirPath.isEmpty())
+    {
+        const auto base = juce::SystemStats::getEnvironmentVariable ("TL_SCREENSHOT_DIR", {});
+        if (base.isEmpty()) SKIP ("TL_SCREENSHOT_DIR is not set");
+        dirPath = juce::File (base).getChildFile ("integration").getFullPathName();
+    }
+    const juce::File dir (dirPath);
+    REQUIRE (dir.createDirectory().wasOk());
+
+    const auto save = [&dir] (juce::Component& c, const juce::String& name, float pixelScale = 2.0f)
+    {
+        const auto image = c.createComponentSnapshot (c.getLocalBounds(), false, pixelScale);
+        juce::File file (dir.getChildFile (name + ".png"));
+        file.deleteFile();
+        juce::FileOutputStream out (file);
+        REQUIRE (out.openedOk());
+        REQUIRE (juce::PNGImageFormat().writeImageToStream (image, out));
+    };
+
+    MusicFixture music;
+    const auto feed = [&music] (test::OfflineRenderer& renderer, ui::PluginEditor& ed, int chunks)
+    {
+        for (int i = 0; i < chunks; ++i)
+        {
+            juce::AudioBuffer<float> b (2, 2048);
+            for (int k = 0; k < 2048; ++k) { const float x = music.next(); b.setSample (0, k, x); b.setSample (1, k, x); }
+            renderer.render (b, nullptr, { 512 });
+            ed.refreshFromProcessor();
+        }
+    };
+    const float edges4[4][2] { { 20.0f, 120.0f }, { 120.0f, 400.0f }, { 400.0f, 1800.0f }, { 2000.0f, 6000.0f } };
+    const auto fourBands = [&edges4] (PluginProcessor& p)
+    {
+        for (int i = 0; i < 4; ++i) p.getBandSlots().createBand();
+        for (int slot = 1; slot <= 4; ++slot)
+        {
+            setPlain (p, id (slot, schema::band::fLo), edges4[slot - 1][0]);
+            setPlain (p, id (slot, schema::band::fHi), edges4[slot - 1][1]);
+            setPlain (p, id (slot, schema::band::thresh), -30.0f);
+        }
+    };
+    juce::StringArray log;
+
+    // 1-3: band 2 under each model, picked on its card (the inspector follows the parameter).
+    {
+        Rig r;
+        REQUIRE (r.editor != nullptr);
+        fourBands (r.proc);
+        setPlain (r.proc, id (2, schema::band::fetRatio), 1.0f);        // 8:1
+        test::OfflineRenderer renderer (r.proc);
+        REQUIRE (renderer.prepare (48000.0, 512, {}));
+        r.editor->setSize (1360, 896);
+        r.editor->selectSlot (2);
+        const char* names[] { "01_precision_selected", "02_fet_classic_selected", "03_opto_leveler_selected" };
+        for (int m = 0; m < 3; ++m)
+        {
+            r.editor->getColumn (2).getModelSelector().setSelectedItemIndex (m, juce::sendNotificationSync);
+            REQUIRE (plain (r.proc, id (2, schema::band::model)) == (float) m);
+            feed (renderer, *r.editor, 20);
+            REQUIRE ((int) r.editor->getInspector().getShownModel() == m);
+            save (*r.editor, names[m]);
+            log.add (juce::String (names[m]) + ": band 2 model " + r.editor->getColumn (2).getModelText());
+        }
+    }
+
+    // 4, 6-9, 10, 11: four bands with mixed models.
+    {
+        Rig r;
+        REQUIRE (r.editor != nullptr);
+        fourBands (r.proc);
+        setPlain (r.proc, id (1, schema::band::model), 1.0f);
+        setPlain (r.proc, id (2, schema::band::model), 2.0f);
+        setPlain (r.proc, id (4, schema::band::model), 1.0f);
+        setPlain (r.proc, id (4, schema::band::fetRatio), 2.0f);
+        test::OfflineRenderer renderer (r.proc);
+        REQUIRE (renderer.prepare (48000.0, 512, {}));
+        r.editor->setSize (1360, 896);
+        feed (renderer, *r.editor, 30);
+        r.editor->selectSlot (2);
+        r.editor->refreshFromProcessor();
+        save (*r.editor, "04_four_bands_mixed_models");
+        log.add ("04_four_bands_mixed_models: FET / Opto / Precision / FET 12:1, band 2 selected");
+
+        auto& v = r.editor->getSpectrum();
+        CHECK_FALSE (v.isPeakCalloutVisible());
+        save (*r.editor, "06_spectrum_default_no_callout");
+        log.add ("06_spectrum_default_no_callout: no hover, call-out visible = 0");
+
+        double nowMs = 50000.0;
+        v.setClockForTesting ([&nowMs] { return nowMs; });
+        bool shown = false;
+        for (float x = v.xForFrequency (40.0); x < v.plotBounds().getRight() && ! shown; x += 8.0f)
+        {
+            v.hoverExit();
+            v.hoverAt ({ x, v.plotBounds().getY() + v.plotBounds().getHeight() * 0.55f });
+            nowMs += 999.0;
+            v.updatePeakHover();
+            CHECK_FALSE (v.isPeakCalloutVisible());
+            nowMs += 1.0;
+            v.updatePeakHover();
+            shown = v.isPeakCalloutVisible();
+        }
+        CHECK (shown);
+        if (shown)
+        {
+            v.repaint();
+            save (*r.editor, "07_spectrum_hover_callout_1s");
+            log.add ("07_spectrum_hover_callout_1s: read-out " + juce::String (v.getPeakCalloutHz(), 2) + " Hz after 1000 ms (999 ms: hidden)");
+        }
+        v.hoverExit();
+        v.setClockForTesting ({});
+
+        r.editor->selectSlot (1);   // FET band: the model's static curve and its measured reduction
+        r.editor->setView (ui::PluginEditor::View::Dynamics);
+        feed (renderer, *r.editor, 10);
+        save (*r.editor, "08_dynamics_view_fet_band");
+        log.add ("08_dynamics_view_fet_band: band 1 FET Classic 4:1 static curve, GR history from the meter");
+        setPlain (r.proc, id (2, schema::band::scSource), 1.0f);   // stored External on an Opto band: wire from main
+        setPlain (r.proc, id (3, schema::band::scSource), 1.0f);   // Precision band External, not connected: amber
+        r.editor->setView (ui::PluginEditor::View::Sidechain);
+        r.editor->refreshFromProcessor();
+        save (*r.editor, "09_sidechain_view");
+        log.add ("09_sidechain_view: band 2 (Opto) External kept but main input; band 3 (Precision) External, not connected");
+        setPlain (r.proc, id (2, schema::band::scSource), 0.0f);
+        setPlain (r.proc, id (3, schema::band::scSource), 0.0f);
+        r.editor->setView (ui::PluginEditor::View::Spectrum);
+        r.editor->selectSlot (2);
+
+        r.editor->setSize (ui::PluginEditor::minWidth, ui::PluginEditor::minHeight);
+        feed (renderer, *r.editor, 4);
+        save (*r.editor, "10_minimum_size");
+        log.add ("10_minimum_size: " + juce::String (ui::PluginEditor::minWidth) + " x " + juce::String (ui::PluginEditor::minHeight));
+
+        r.editor->setSize (1360, 896);
+        feed (renderer, *r.editor, 4);
+        save (*r.editor, "11_hidpi_2x", 2.0f);
+        log.add ("11_hidpi_2x: 1360 x 896 at 2x device pixels (2720 x 1792); component snapshot, not a real HiDPI display");
+    }
+
+    // 5: eight active bands, mixed models.
+    {
+        Rig r;
+        REQUIRE (r.editor != nullptr);
+        for (int i = 0; i < schema::kActiveSlots; ++i) r.proc.getBandSlots().createBand();
+        const float lo[8] { 20, 60, 150, 400, 1000, 2500, 5000, 10000 }, hi[8] { 60, 150, 400, 1000, 2500, 5000, 10000, 20000 };
+        for (int slot = 1; slot <= 8; ++slot)
+        {
+            setPlain (r.proc, id (slot, schema::band::fLo), lo[slot - 1]);
+            setPlain (r.proc, id (slot, schema::band::fHi), hi[slot - 1]);
+            setPlain (r.proc, id (slot, schema::band::thresh), -32.0f);
+            setPlain (r.proc, id (slot, schema::band::model), (float) (slot % 3));
+        }
+        test::OfflineRenderer renderer (r.proc);
+        REQUIRE (renderer.prepare (48000.0, 512, {}));
+        r.editor->setSize (1360, 896);
+        feed (renderer, *r.editor, 30);
+        r.editor->selectSlot (5);
+        r.editor->refreshFromProcessor();
+        save (*r.editor, "05_eight_bands_mixed_models");
+        log.add ("05_eight_bands_mixed_models: slot % 3 -> Precision / FET / Opto, band 5 (Opto) selected");
+    }
+
+    // 12: model controls before and after recalling a user preset (temporary preset directory).
+    {
+        const juce::TemporaryFile tempDir;
+        Rig r;
+        REQUIRE (r.editor != nullptr);
+        PresetManager presets (r.proc, tempDir.getFile());
+        fourBands (r.proc);
+        setPlain (r.proc, id (2, schema::band::model), 1.0f);
+        setPlain (r.proc, id (2, schema::band::fetRatio), 3.0f);
+        setPlain (r.proc, id (2, schema::band::fetAttack), 80.0f);
+        setPlain (r.proc, id (3, schema::band::model), 2.0f);
+        REQUIRE (presets.saveUser ("Integration models").wasOk());
+        for (int slot = 1; slot <= 4; ++slot) setPlain (r.proc, id (slot, schema::band::model), slot == 1 ? 2.0f : 0.0f);
+        test::OfflineRenderer renderer (r.proc);
+        REQUIRE (renderer.prepare (48000.0, 512, {}));
+        r.editor->setSize (1360, 896);
+        r.editor->selectSlot (2);
+        feed (renderer, *r.editor, 20);
+        save (*r.editor, "12a_before_preset_recall");
+        REQUIRE (presets.loadByName ("Integration models").wasOk());
+        feed (renderer, *r.editor, 20);
+        REQUIRE (r.editor->getInspector().getShownModel() == ui::BandInspector::Model::FetClassic);
+        save (*r.editor, "12b_after_preset_recall");
+        log.add ("12a/12b: before Opto / Precision / Precision / Precision; after recall FET 20:1 80 us / Opto on bands 2 / 3");
+        tempDir.getFile().deleteRecursively();
+    }
+
+    dir.getChildFile ("screenshots.txt").replaceWithText (
+        "Component snapshots of the real editor (Linux, software renderer), broadband/music fixture of EditorTests.cpp.\n"
+        + log.joinIntoString ("\n") + "\n");
 }

@@ -2,6 +2,8 @@
 
 #include <cmath>
 
+#include "dsp/AnalogModels.h"
+
 namespace tl::ui
 {
 DynamicsView::DynamicsView (PluginProcessor& p) : processor (p)
@@ -61,11 +63,61 @@ dsp::GainComputer DynamicsView::computerFor (int slot, double& makeupDb) const
     return gc;
 }
 
+DynamicsView::ModelCurve DynamicsView::modelCurveFor (int slot) const
+{
+    auto& apvts = processor.getState();
+    const auto value = [&apvts, slot] (const char* suffix)
+    {
+        return (double) apvts.getRawParameterValue (schema::bandParamId (slot, suffix))->load (std::memory_order_relaxed);
+    };
+    ModelCurve c;
+    c.model = juce::jlimit (0, 2, juce::roundToInt (value (schema::band::model)));
+    c.rangeDb = juce::jmax (0.0, value (schema::band::range));
+    const double threshold = value (schema::band::thresh);
+    if (c.model == 1)
+    {
+        const int ri = juce::jlimit (0, dsp::FetCore::kNumRatios - 1, juce::roundToInt (value (schema::band::fetRatio)));
+        c.k = dsp::FetCore::kRatios[ri] - 1.0;
+        c.kneeDb = dsp::FetCore::kKneeDb[ri];
+        c.thresholdDb = threshold + dsp::FetCore::kThresholdOffsetDb[ri];
+    }
+    else if (c.model == 2)
+    {
+        const bool limit = value (schema::band::optoMode) >= 0.5;
+        c.k = (limit ? dsp::OptoCore::kLimitRatio : dsp::OptoCore::kCompressRatio) - 1.0;
+        c.kneeDb = limit ? dsp::OptoCore::kLimitKneeDb : dsp::OptoCore::kCompressKneeDb;
+        c.thresholdDb = threshold;
+    }
+    return c;
+}
+
+double DynamicsView::ModelCurve::reductionDb (double inputDb) const noexcept
+{
+    // SPEC section 3/4 static law (feedback): G = k * K(x - G - T), K the soft knee of width W on
+    // the output-referred level. f(G) = G - k K(x - G - T) is increasing: bisect. Range caps G.
+    const auto K = [this] (double z)
+    {
+        if (z <= -0.5 * kneeDb) return 0.0;
+        if (z >= 0.5 * kneeDb) return z;
+        return (z + 0.5 * kneeDb) * (z + 0.5 * kneeDb) / (2.0 * kneeDb);
+    };
+    if (K (inputDb - thresholdDb) <= 0.0) return 0.0;
+    double lo = 0.0, hi = juce::jmax (1.0, inputDb - thresholdDb + kneeDb);
+    for (int i = 0; i < 60; ++i)
+    {
+        const double mid = 0.5 * (lo + hi);
+        if (mid - k * K (inputDb - mid - thresholdDb) < 0.0) lo = mid; else hi = mid;
+    }
+    return -juce::jmin (0.5 * (lo + hi), rangeDb);
+}
+
 double DynamicsView::outputLevelDb (double inputDb) const
 {
     if (selectedSlot == 0) return inputDb;
     double makeup = 0.0;
     const auto gc = computerFor (selectedSlot, makeup);
+    if (const auto mc = modelCurveFor (selectedSlot); mc.model != 0)
+        return inputDb + mc.reductionDb (inputDb) + makeup;
     return inputDb + (double) gc.gainReductionDb ((float) inputDb) + makeup;
 }
 
@@ -74,14 +126,16 @@ double DynamicsView::inputLevelForReduction (double grDb) const
     if (selectedSlot == 0 || grDb >= 0.0) return minLevelDb;
     double makeup = 0.0;
     const auto gc = computerFor (selectedSlot, makeup);
+    const auto mc = modelCurveFor (selectedSlot);
+    const auto reduction = [&] (double in) { return mc.model != 0 ? mc.reductionDb (in) : (double) gc.gainReductionDb ((float) in); };
 
     // The curve is monotonic (more level, more reduction) until the range limit: bisect.
-    double lo = (double) gc.kneeStartDb(), hi = maxLevelDb + 60.0;
-    if ((double) gc.gainReductionDb ((float) hi) > grDb) return hi;       // not reachable (ratio 1): far right
+    double lo = mc.model != 0 ? mc.thresholdDb - mc.kneeDb : (double) gc.kneeStartDb(), hi = maxLevelDb + 60.0;
+    if (reduction (hi) > grDb) return hi;       // not reachable (ratio 1): far right
     for (int i = 0; i < 48; ++i)
     {
         const double mid = 0.5 * (lo + hi);
-        if ((double) gc.gainReductionDb ((float) mid) > grDb) lo = mid; else hi = mid;
+        if (reduction (mid) > grDb) lo = mid; else hi = mid;
     }
     return hi;
 }
@@ -166,7 +220,8 @@ void DynamicsView::paint (juce::Graphics& g)
 
     g.setColour (theme::textMid);
     g.setFont (theme::font (10.5f, true));
-    g.drawText ("BAND " + juce::String (selectedSlot) + "  IN / OUT (dB)", curve.withHeight (14.0f).translated (4.0f, 2.0f), juce::Justification::centredLeft, false);
+    static const char* modelNames[] { "", "  \xc2\xb7  FET CLASSIC (STATIC)", "  \xc2\xb7  OPTO LEVELER (STATIC)" };
+    g.drawText ("BAND " + juce::String (selectedSlot) + "  IN / OUT (dB)" + juce::String::fromUTF8 (modelNames[modelCurveFor (selectedSlot).model]), curve.withHeight (14.0f).translated (4.0f, 2.0f), juce::Justification::centredLeft, false);
 
     // ---- Gain-reduction history ------------------------------------------------------------------
     const auto hist = historyBounds();

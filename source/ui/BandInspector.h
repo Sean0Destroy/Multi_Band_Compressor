@@ -8,22 +8,27 @@ namespace tl::ui
 /** The selected band's panel: title ("BAND 2 · LOW"), Band / Detector / Timing tabs, Solo and
     Listen; on the left the analog gain-reduction meter (the editor's NeedleMeter, placed here),
     on the right the controls of the current tab.
-      Band:     the compressor model (Precision; FET Classic and Opto Leveler are shown as not
-                built), Threshold, Ratio, Attack and Release as the large controls, Knee and
-                Makeup beside them, then frequency range, width, range, mix, character, link,
-                stereo mode and direction
+      Band:     the compressor model switch (bound to bN_model, the same parameter as the card's
+                model selector), then the model's own large controls and side block, then the
+                secondary row (frequency range, width, range, mix, character, link, stereo mode,
+                direction):
+                  Precision:    Threshold, Ratio, Attack, Release | Knee, Makeup
+                  FET Classic:  Threshold, Ratio (4:1 / 8:1 / 12:1 / 20:1), Attack (us), Release
+                                | Model Colour, Output (= Makeup, after the compressor)
+                  Opto Leveler: Peak Reduction (= Threshold), Compress / Limit
+                                | Model Colour, Gain (= Makeup)
       Detector: detector type, RMS blend / time, source (main or the host's sidechain input),
                 channels, detector range (own, another band, custom) with its band or edges
       Timing:   lookahead, adaptive release, frequency-dependent release, transient preservation, and
                 Fixed Latency (global: it applies to every band, so it reads the same on every band)
-      Model:    the band's compressor model (Precision, FET Classic, Opto Leveler) and the model's own
-                controls; controls a model does not use are greyed on every tab, with their values kept
-    Only parameters the engine actually implements are shown (no false controls). */
+    Under FET Classic and Opto Leveler, the controls the model ignores or forces (docs/dsp/m3-analog/
+    SPEC.md section 6) are greyed with the reason on their tooltip; their values are never written,
+    so Precision gets them back. Only parameters the engine actually implements are shown. */
 class BandInspector final : public juce::Component
 {
 public:
-    enum class Tab { Band, Detector, Timing, Model };
-    enum class Model { Precision, FetClassic, OptoLeveler };
+    enum class Tab { Band, Detector, Timing };
+    enum class Model { Precision, FetClassic, OptoLeveler };   // the order of the bN_model choices
 
     explicit BandInspector (PluginProcessor&);
 
@@ -49,11 +54,14 @@ public:
         nothing is selected. */
     juce::String getTitleText() const;
 
-    /** The compressor model switch. Only Precision exists in the engine (there is no model
-        parameter yet), so it is the lit cell and the other two are disabled, marked "Not built
-        yet". It changes nothing and is never saved. */
-    Segment& getModelSwitch() noexcept { return modelSwitch; }
-    static bool isModelAvailable (Model m) noexcept { return m == Model::Precision; }
+    /** The compressor model switch, bound to the selected band's model parameter. */
+    ParamSegment& getModelSwitch() noexcept { return modelSwitch; }
+    /** The model whose controls the Band tab shows (read from the parameter at the last refresh). */
+    Model getShownModel() const noexcept { return (Model) juce::jlimit (0, 2, shownModel); }
+    /** Tooltip a control of this panel shows now (knob or drop-down), for tests. */
+    static juce::String getTooltipOf (juce::Component& c) { return tooltipOf (c); }
+    /** The one-line explanation under the controls while a model is not Precision (empty for Precision). */
+    juce::String getModelNoteText() const { return modelNote.isVisible() ? modelNote.getText() : juce::String(); }
 
     void paint (juce::Graphics&) override;
     void resized() override;
@@ -63,6 +71,11 @@ public:
 
 private:
     void updateVisibility();
+    void applyModel (int model);      // captions, tooltips and layout of the model shown
+    std::vector<juce::Component*> greyable();   // controls a model ignores or forces
+    juce::String greyedReason (Model, const juce::Component&) const;
+    static juce::String tooltipOf (juce::Component&);
+    static void setTooltipOf (juce::Component&, const juce::String&);
     int choice (std::atomic<float>* v) const noexcept { return v != nullptr ? juce::roundToInt (v->load (std::memory_order_relaxed)) : 0; }
 
     /** One place in a row: a knob, or one or two drop-downs stacked. */
@@ -70,6 +83,7 @@ private:
     {
         std::vector<juce::Component*> parts;
         bool knob;
+        int width = 0;   // preferred width when not the default (a switch, a long legend)
     };
     void layoutRow (juce::Rectangle<int> area, const std::vector<Cell>&, int knobDiameter);
 
@@ -85,7 +99,9 @@ private:
     std::atomic<float>* fHi = nullptr;
     std::atomic<float>* lowLatencyOn = nullptr;   // global: greys the lookahead and Fixed Latency while on
     std::atomic<float>* bandModel = nullptr;
+    int shownModel = 0;
     juce::String shownTitle;
+    std::vector<std::pair<juce::Component*, juce::String>> precisionTips;   // tooltips to restore with Precision
 
     juce::Component* meter = nullptr;
     juce::Rectangle<int> meterBounds;
@@ -94,7 +110,7 @@ private:
 
     juce::Label hint, warning, timingNote, modelNote;
     Segment tabs;
-    Segment modelSwitch;
+    ParamSegment modelSwitch;
     juce::TextButton soloButton, listenButton;
 
     // Band tab: the large controls, then the secondary row
@@ -113,9 +129,10 @@ private:
     ParamKnob lookahead, adaptiveRelease, freqRelease, transient;
     ParamToggle fixedLatency;   // global constantLatency
 
-    // Model tab
-    ParamCombo model, fetRatio, optoMode;
-    ParamKnob fetAttack, fetRelease, modelColour;
+    // Model controls on the Band tab (FET Classic, Opto Leveler)
+    ParamSwitch fetRatio { true }, optoMode;
+    ParamKnob fetAttack { 13.0f, 10.0f, 0.24f }, fetRelease { 13.0f, 10.0f, 0.24f };
+    ParamKnob modelColour;
 
     JUCE_DECLARE_NON_COPYABLE_WITH_LEAK_DETECTOR (BandInspector)
 };

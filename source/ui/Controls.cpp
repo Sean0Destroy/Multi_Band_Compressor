@@ -222,8 +222,9 @@ void TlLookAndFeel::drawButtonBackground (juce::Graphics& g, juce::Button& b, co
         }
         if (b.hasKeyboardFocus (false))
         {
-            g.setColour (on ? theme::background : theme::accent);
-            g.drawRoundedRectangle (pill.reduced (0.5f), theme::radiusControl - 2.0f, 1.0f);
+            const auto ring = segmentFocusRing (on, (bool) b.getProperties().getWithDefault (style::outlined, false));
+            g.setColour (ring.colour);
+            g.drawRoundedRectangle (pill.reduced (ring.inset), juce::jmax (1.0f, theme::radiusControl - 2.0f - ring.inset + 0.5f), 1.0f);
         }
         return;
     }
@@ -261,6 +262,12 @@ void TlLookAndFeel::drawButtonBackground (juce::Graphics& g, juce::Button& b, co
         g.setColour (theme::accent);
         g.drawRoundedRectangle (r.expanded (1.5f), rad + 1.5f, 1.0f);
     }
+}
+
+TlLookAndFeel::FocusRing TlLookAndFeel::segmentFocusRing (bool lit, bool outlined) noexcept
+{
+    if (outlined) return { theme::textHi.withAlpha (0.9f), 2.5f };
+    return { lit ? theme::background : theme::accent, 0.5f };
 }
 
 void TlLookAndFeel::drawButtonText (juce::Graphics& g, juce::TextButton& b, bool highlighted, bool)
@@ -402,6 +409,12 @@ void ParamKnob::setParameter (juce::AudioProcessorValueTreeState& apvts, const j
         slider.valueFromTextFunction = [unit, this] (const juce::String& t) { return fmt::fromText (unit, t, slider.getValue()); };
         slider.updateText();
     }
+}
+
+void ParamKnob::setCaption (const juce::String& captionText, const juce::String& accessibleTitle)
+{
+    if (caption.getText() != captionText) caption.setText (captionText, juce::dontSendNotification);
+    slider.setTitle (accessibleTitle);
 }
 
 void ParamKnob::resized()
@@ -723,8 +736,44 @@ void ParamSegment::setParameter (juce::AudioProcessorValueTreeState& apvts, cons
     onChange = [this] (int index)
     {
         if (attachment != nullptr) attachment->setValueAsCompleteGesture ((float) index);
+        if (onUserChange) onUserChange (index);
     };
     attachment->sendInitialUpdate();
+}
+
+void ParamSegment::clearParameter()
+{
+    attachment.reset();
+    onChange = nullptr;
+    setSwitchId ({}, getTitle());
+    for (int i = 0; i < getNumItems(); ++i)
+        getCell (i)->setToggleState (false, juce::dontSendNotification);
+}
+
+// =============================================================================================
+ParamSwitch::ParamSwitch (bool monoCells) : segment (monoCells)
+{
+    caption.setJustificationType (juce::Justification::centredLeft);
+    addAndMakeVisible (caption);
+    addAndMakeVisible (segment);
+}
+
+void ParamSwitch::setParameter (juce::AudioProcessorValueTreeState& apvts, const juce::String& paramId,
+                                const juce::String& captionText, const juce::String& accessibleTitle,
+                                const juce::StringArray& displayTexts)
+{
+    caption.setText (captionText, juce::dontSendNotification);
+    segment.setParameter (apvts, paramId, accessibleTitle, displayTexts);
+    resized();
+}
+
+void ParamSwitch::resized()
+{
+    // Same rhythm as ParamCombo: legend, gap, the control.
+    auto r = getLocalBounds();
+    caption.setBounds (r.removeFromTop (14));
+    r.removeFromTop (4);
+    segment.setBounds (r.removeFromTop (juce::jmin (26, r.getHeight())));
 }
 
 // =============================================================================================
