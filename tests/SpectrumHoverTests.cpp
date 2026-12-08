@@ -743,6 +743,7 @@ TEST_CASE ("Spectrum hover: a crowded layout never overlaps a handle; otherwise 
         }
     };
 
+    int shownCount = 0;   // the overlap checks must actually run
     // Tones under every band's dot and arrow, and near the plot corners and edges.
     for (double hz : { 50.0, 200.0, 700.0, 1000.0, 3000.0, 12000.0, 19000.0 })
     {
@@ -756,6 +757,7 @@ TEST_CASE ("Spectrum hover: a crowded layout never overlaps a handle; otherwise 
             v.updatePeakHover();
             if (v.isPeakCalloutVisible())
             {
+                ++shownCount;
                 CHECK_FALSE (v.isPeakCalloutSuppressed());
                 CHECK_FALSE (v.getPeakCalloutBounds().isEmpty());
                 checkClear();
@@ -767,6 +769,8 @@ TEST_CASE ("Spectrum hover: a crowded layout never overlaps a handle; otherwise 
             }
         }
     }
+    INFO ("call-outs shown: " << shownCount);
+    REQUIRE (shownCount > 0);
     CHECK (v.getNumChildComponents() == 0);
 }
 

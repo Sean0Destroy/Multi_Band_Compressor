@@ -11,8 +11,8 @@ namespace
 {
 constexpr float kLeftInset = 36.0f, kRightInset = 36.0f, kTopInset = 6.0f, kBottomInset = 18.0f;
 constexpr float kTraceStepPixels = 2.0f;   // one analyzer-trace value per this many px
-constexpr float kCurveStepPixels = 2.0f;
-constexpr float kReadoutHeight = 15.0f, kReadoutLeft = 150.0f;   // the band read-out strip, inside the plot's top headroom   // the shared curve and every band curve use the same columns
+constexpr float kCurveStepPixels = 2.0f;   // the shared curve and every band curve use the same columns
+constexpr float kReadoutHeight = 15.0f, kReadoutLeft = 150.0f;   // the band read-out strip, inside the plot's top headroom
 
 // Linear gain of a band at `db` through its mix (what the engine applies with that much gain).
 double blendGain (double db, double mix) noexcept
@@ -1152,10 +1152,14 @@ void SpectrumView::updatePeakHover()
         // The diamond sits on the drawn trace at the refined frequency.
         const double t = (double) (xForFrequency (hz) - plot.getX()) / (double) kTraceStepPixels;
         const size_t idx = (size_t) juce::jlimit (0, (int) hoverTrace.size() - 1, (int) std::lround (t));
+        const auto oldBounds = wasShown ? calloutBounds : juce::Rectangle<float>();
+        const auto oldLabel = calloutLabel;
         calloutLabel = fmt::toText (fmt::Unit::Hz, hz);
         calloutSuppressed = ! layoutCallout (plot, xForFrequency (hz), yForLevelDb ((double) hoverTrace[idx]));
         if (calloutSuppressed) calloutBounds = {};
-        if (calloutSuppressed ? wasShown : true) repaint();
+        // Repaint only where the call-out was or now is, and only when it changed.
+        if (calloutBounds != oldBounds || calloutLabel != oldLabel)
+            repaint (oldBounds.getUnion (calloutBounds).expanded (3.0f).getSmallestIntegerContainer());
     }
     else
     {

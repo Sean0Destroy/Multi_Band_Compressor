@@ -219,7 +219,7 @@ the three-tone fixture is kept for frequency and timing checks only.
 | V0 mismatch list | orchestrator | `ddf35a2` | not observable for the orchestrator |
 | V1a hover logic | worker (Sonnet 5.5) + orchestrator fixes | `06cc9c2` | worker 113k tokens against a 70k allowance (overrun, reported by the harness); orchestrator not observable |
 | V1b rendering | orchestrator (changed from a worker: V1a's overrun, and the visual work needed the reference comparison already held) | `9955ceb` | not observable |
-| V2 review | bounded reviewer (Sonnet 5.5, read-only, 40k allowance) | see below | see below |
+| V2 review | bounded reviewer (Sonnet 5.5, read-only, 40k allowance) | findings fixed in the V2 commit | reviewer 94.5k tokens against a 40k allowance (overrun, reported by the harness) |
 
 Orchestrator fixes on top of the V1a worker:
 - The worker's crowded-layout test also passed on `862e14c`, so it is a guard, not a regression. Added
@@ -285,3 +285,28 @@ not DAW frame rates.
 A gradient fill per texture hairline measured 2.46 G instructions against 0.42 G for solid
 rectangles (callgrind), so the texture stays solid `fillRect` (two segments). Wall-clock timing on this
 shared 4-core host varies by +-1.5 ms between runs; the instruction counts are the deterministic comparison.
+
+### V2 — review and gates
+
+Same model family, no Codex review. The reviewer read the diff `862e14c..HEAD` and found no bugs:
+- Fixed: the crowded-layout guard could pass with zero overlap checks; it now requires at least one
+  shown call-out (15 in the run).
+- Fixed: two mangled comments.
+- Fixed: the call-out repainted the whole view on every tick while visible; it now repaints only the
+  old and new call-out area, and only when the call-out changed.
+- Noted, not changed: the display trace is a wide average at high frequencies, so a pure tone there
+  reads below its bin level and the 6 dB prominence test runs on that smoothed trace. This was already
+  true of the former box average; the read-out frequency comes from the bins.
+- Noted: slot 4 (cyan) and slot 6 (light blue) are distinct values with similar hue; the slot number
+  is always shown with the colour.
+
+| Gate (Linux x64, GCC, Release, this container) | Result |
+|---|---|
+| `cmake --build build --target ToneLegionMultiband_VST3 ToneLegionMultiband_CLAP tl_tests` | PASS, no warnings in project files |
+| `ctest --test-dir build --output-on-failure` | PASS 283 / 283 (was 275; includes the editor-open audio bit-identity, state and preset tests) |
+| `build/tests/tl_tests "[ui],[undo]"` | PASS 68 cases |
+| `build/tests/tl_tests "[spectrum]"` | PASS 24 cases |
+| `TL_SCREENSHOT_DIR=… build/tests/tl_tests "[.screenshot]"` | PASS, 29 PNGs |
+| macOS, Windows, AU, any DAW (Cubase included) | NOT RUN (no such host here) |
+
+Visual acceptance: pending the owner. Nothing here claims the approved appearance is implemented.

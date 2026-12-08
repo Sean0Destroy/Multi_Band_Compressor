@@ -154,7 +154,7 @@ inline double contrastRatio (juce::Colour a, juce::Colour b) noexcept
 inline const juce::Colour spectrumIn      { 0xff7d74d6 };   // input trace: quiet indigo, under the output
 inline const juce::Colour spectrumAmber   { 0xfff0a948 };   // the selected band's region and edges
 inline const juce::Colour spectrumCallout { 0xffe4f0f8 };   // peak call-out text, leader and diamond
-inline const juce::Colour plotBackground  { 0xff0f1c2f };
-inline const juce::Colour spectrumFill    { 0xff22b4c2 };   // the output trace's fill: deeper teal than its edge   // the analyzer plot: deep navy, darker than the module
+inline const juce::Colour plotBackground  { 0xff0f1c2f };   // the analyzer plot: deep navy, darker than the module
+inline const juce::Colour spectrumFill    { 0xff22b4c2 };   // the output trace's fill: deeper teal than its edge
 // ---- end Spectrum (W1) ----
 } // namespace tl::ui::theme
