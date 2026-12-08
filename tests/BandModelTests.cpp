@@ -814,3 +814,41 @@ TEST_CASE ("M3-A plugin: presets, deterministic start, bypass and other sample r
         }
     }
 }
+
+TEST_CASE ("M3-A plugin 10b: a switch from Precision continues from the reduction it applied", "[m3a][plugin]")
+{
+    // Same-family review finding: with Adaptive Release the applied reduction is the adaptive
+    // floor, not the smoother's amount; the model must start from the floor.
+    const auto worstStepAfterSwitch = [] (bool up)
+    {
+        Rig r;
+        r.band (1, "fLo", 40.0f);
+        r.band (1, "fHi", 16000.0f);
+        r.band (1, "thresh", -30.0f);
+        r.band (1, "ratio", 8.0f);
+        r.band (1, "attack", 1.0f);
+        r.band (1, "release", 50.0f);
+        r.band (1, schema::band::adaptRel, 100.0f);
+        if (up) r.band (1, schema::band::dynDir, 1.0f);
+        r.band (1, schema::band::modelColour, 0.0f);
+        r.prepare();
+        const auto in = tone (1000.0, { { 3.0, up ? -20.0 : -6.0 }, { 2.0, up ? -20.0 : -INFINITY } });
+        std::vector<float> g;
+        const int switchBlock = (int) (3.2 * kFs / 128);
+        r.render (in, &g, nullptr, { 128 }, [switchBlock] (int index, PluginProcessor& p)
+        {
+            if (index == switchBlock) setBand (p, 1, schema::band::model, (float) BandModel::FetClassic);
+        });
+        double worst = 0.0;
+        const size_t from = (size_t) (3.1 * kFs);
+        for (size_t i = from; i + 1 < g.size(); ++i)
+            worst = std::max (worst, std::abs (20.0 * std::log10 ((double) g[i + 1] / (double) g[i])));
+        return worst;
+    };
+    const double adaptive = worstStepAfterSwitch (false);
+    WARN ("Precision (adaptive release 100 %) -> FET in the release tail: largest gain step " << adaptive << " dB");
+    CHECK (adaptive < 0.5);
+    // Direction Up boosts; models only cut. The switch starts the model neutral, so the step is the
+    // boost itself (reported, a known limitation in SPEC section 7).
+    WARN ("Precision Direction Up -> FET: largest gain step " << worstStepAfterSwitch (true) << " dB (known limitation)");
+}

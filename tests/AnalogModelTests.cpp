@@ -405,3 +405,29 @@ TEST_CASE ("M3-A negative controls: each broken variant fails the test meant to 
         CHECK_FALSE (std::abs (tailMean (g, 4800) - staticReduction (x - kT, 3.0, 6.0)) <= 1.0);
     }
 }
+
+TEST_CASE ("M3-A core 5b: at rest the FET sustain and the Opto memory keep decaying", "[m3a][core]")
+{
+    // Same-family review finding: the at-rest fast exit used to skip these followers, so a FET
+    // stayed slower than its knob after a long hold, and an Opto lane did the full work for
+    // minutes in silence.
+    auto f = makeFet (0, 20.0, 250.0);
+    run (f, { { 3.0, -10.0 } });
+    const double sAfterHold = f.sustain();
+    run (f, { { 30.0, -INFINITY } });
+    INFO ("FET sustain after a 3 s hold " << sAfterHold << ", after 30 s of silence " << f.sustain());
+    CHECK (sAfterHold > 0.1);
+    CHECK (f.sustain() < 1.0e-3);
+
+    auto o = makeOpto (false);
+    run (o, { { 3.0, -10.0 } });
+    const double mAfterHold = o.memory();
+    run (o, { { 10.0, -INFINITY } });
+    const double m10 = o.memory();
+    run (o, { { 110.0, -INFINITY } });
+    INFO ("Opto memory after the hold " << mAfterHold << ", 10 s later " << m10 << ", 120 s later " << o.memory());
+    CHECK (mAfterHold > 0.1);
+    CHECK (o.reductionDb() == 0.0);
+    // 40 s time constant: 110 s more of silence leaves exp(-110/40) ~ 6 % of it.
+    CHECK (std::abs (o.memory() / m10 / std::exp (-110.0 / OptoCore::kMemoryDecaySeconds) - 1.0) < 0.02);
+}

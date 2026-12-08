@@ -240,7 +240,10 @@ the meter is labelled "requested"; tests measure requested and applied gains sep
 ## 7. Transitions, rates, CPU, latency
 
 - Model change (any direction): the new model is primed from the previous reduction per lane
-  (Precision: smoother amount; FET: G; Opto: §4), so the gain is continuous; the colour drive ramps
+  (Precision: the reduction it applied, i.e. the smoother amount or the adaptive-release floor,
+  whichever is larger; FET: G; Opto: §4), so the gain is continuous. Known limitation: a band
+  set to Direction Up boosts, which no model can continue; switching to or from it starts the new
+  side neutral, a step of the boost's size; the colour drive ramps
   out on the old curve and in on the new one (20 ms each). While a model runs, the Precision RMS
   mean square keeps advancing (one multiply-add) and on return the adaptive-release follower and
   onset followers are re-primed (slow amount = 0, onset followers = current |d|), so the return

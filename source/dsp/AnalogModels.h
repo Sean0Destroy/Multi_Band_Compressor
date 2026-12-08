@@ -125,9 +125,14 @@ public:
             holdCount = diag.coarseUpdate - 1;
         }
 
-        // Fast exit: at rest and below the knee start, nothing changes (no log).
+        // Fast exit: at rest and below the knee start only the sustain follower moves (no log).
+        // Same result as the full path there (target 0, G stays 0, not holding).
         if (analog::isZero (g) && level < kneeStartLin)
+        {
+            s -= sustainFallB * s;
+            if (s < 1.0e-9) s = 0.0;
             return 0.0;
+        }
 
         const double q = analog::linToDb (level) - thrEff;
         const double fb = diag.feedForward ? 0.0 : g;
@@ -234,8 +239,17 @@ public:
     {
         if (dirty) update();
 
-        if (analog::isZero (g) && analog::isZero (m) && level < kneeStartLin)
+        // Fast exit: at rest (G = 0 means v_f = v_s = 0) and below the knee start only the exposure
+        // memory decays. Same result as the full path there; skips its logs while m runs down.
+        if (analog::isZero (g) && level < kneeStartLin)
+        {
+            if (! diag.disableOpticalHistory)
+            {
+                m -= memDecayB * m;
+                if (m < 1.0e-6) m = 0.0;
+            }
             return 0.0;
+        }
 
         const double q = analog::linToDb (level) - thrDb;
         // The slow part in dB, only when it can matter: it exceeds the fast part exactly when its

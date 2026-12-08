@@ -195,7 +195,7 @@ private:
         bool colourActive = false;
     };
 
-    void switchModel (Band&, BandModel to) noexcept;
+    void switchModel (Band&, BandModel to, float wasAdaptive, bool wasUp) noexcept;
     void runModelChunk (Band&, int bi, const float* const* det, int nCh, int n, std::uint64_t pos,
                         float link, float unlink, bool listening, float* lowest) noexcept;
     void runModelColour (Band&, int bi, int nCh, int n) noexcept;

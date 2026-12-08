@@ -140,6 +140,9 @@ void DynamicsCore::applySettings() noexcept
     for (int i = 0; i < kMaxBands; ++i)
     {
         auto& b = bands[i];
+        // What a Precision band was running with until now (a model switch below continues from it).
+        const float wasAdaptive = b.adaptive;
+        const bool wasUp = b.expandUp;
         // The settings the band runs with: unchanged for Precision, forced values for the models.
         const auto p = effectiveBandSettings (settings.bands[(size_t) i]);
         b.used = ((settings.usedMask >> i) & 1u) != 0u;
@@ -234,7 +237,7 @@ void DynamicsCore::applySettings() noexcept
         }
 
         if (b.active && p.model != b.model)
-            switchModel (b, p.model);
+            switchModel (b, p.model, wasAdaptive, wasUp);
 
         b.engaged = b.used && ! p.bypass && ! settings.bypassAll;
         updateActivityTarget (b);
@@ -253,13 +256,18 @@ double DynamicsCore::modelReductionDb (int band, int lane) const noexcept
     }
 }
 
-void DynamicsCore::switchModel (Band& b, BandModel to) noexcept
+void DynamicsCore::switchModel (Band& b, BandModel to, float wasAdaptive, bool wasUp) noexcept
 {
     // The new model continues from the reduction each lane has reached, so the gain is continuous.
     for (int c = 0; c < kMaxChannels; ++c)
     {
+        // From Precision: the reduction it last applied, which includes the adaptive-release floor.
+        // A Direction Up band was boosting, which no model can continue (models only cut): the new
+        // model starts neutral, the smaller of the two possible steps (SPEC section 7).
+        const double precisionApplied = wasUp ? 0.0
+                                              : std::max ((double) b.smoother[c].amountDb(), (double) wasAdaptive * b.slowAmount[c]);
         const double amount = std::max (0.0, b.model == BandModel::Precision
-                                                 ? (double) b.smoother[c].amountDb()
+                                                 ? precisionApplied
                                                  : (b.model == BandModel::FetClassic ? b.fet[c].reductionDb() : b.opto[c].reductionDb()));
         b.fet[c].reset();
         b.opto[c].reset();
@@ -269,7 +277,7 @@ void DynamicsCore::switchModel (Band& b, BandModel to) noexcept
             case BandModel::OptoLeveler: b.opto[c].prime (amount); break;
             case BandModel::Precision:
             default:
-                b.smoother[c].prime (amount);
+                b.smoother[c].prime (b.expandUp ? 0.0f : (float) amount);   // into Up: start neutral, as above
                 b.slowAmount[c] = 0.0;           // the adaptive floor builds up again from here
                 break;
         }
