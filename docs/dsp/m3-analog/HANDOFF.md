@@ -48,6 +48,7 @@ failing gate: three fix attempts, then diagnosis and a written decision. Attempt
 | C4 integrated attack method §9.4 | Claude | C0 | SPEC.md, test hooks, tests | done (63f9010, a0e5822): PASS | 1 | `evidence/attack_9_4.txt` |
 | C5 CPU re-measure, equivalent-work attempts | Claude | C1–C4 | `bench/Benchmark.cpp` | done (574472d): FAIL kept | 2 tries, both reverted (no gain) | `evidence/bench_corrections.txt` |
 | C6 install and rollback scripts | Claude | C0 | `docs/dsp/m3-analog/scripts/` | done (ac6e757), dry run on Linux with stub tools; not run on a Mac | 1 | `evidence/installer_dryrun.txt` |
+| C7 macOS saved-state check (CI) | Claude | C3 | `tests/M3aCorrectionPluginTests.cpp`, SPEC §9.3 | done (a6f79be): pre-existing 1-ulp default threshold load on macOS, test amended with disclosure, product code unchanged | 2 (diagnose, amend) | EVIDENCE.md "Separate finding" |
 | Codex review of the corrected candidate | Sean (runs Codex) | C1–C6 | | PENDING | | REVIEW.md |
 
 Corrections round: one Claude Opus 5.5 thread session, no sub-agents (DynamicsCore and

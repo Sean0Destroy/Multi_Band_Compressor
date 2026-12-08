@@ -16,8 +16,8 @@ same-family review (a second Claude Opus 5.5 session) does not count as independ
 | Base | `main` 478c7fa4178600b5acb1cd1883bf2e6b66dbdb1a |
 | Branch | `feature/m3a-analog-models` |
 | Reviewed by ChatGPT | 8d3eab3 |
-| Code candidate | 574472d (last commit that changes code, tests or the bench) |
-| Head | the branch tip; the commits after 574472d change only `docs/` |
+| Code candidate | a6f79be (last commit that changes code, tests or the bench) |
+| Head | the branch tip; the commits after a6f79be change only `docs/` |
 | Corrections only | `git diff 8d3eab3..feature/m3a-analog-models` |
 | Diff | `git diff 478c7fa...feature/m3a-analog-models` (code, tests, bench, docs, review scripts) |
 | Contract | `docs/dsp/m3-analog/SPEC.md` (frozen method in §8; corrections in §9) |
@@ -32,7 +32,9 @@ docs and agent pointers; 619daac drive delay lines on the heap (Windows CI stack
 8d3eab3 docs (the candidate the ChatGPT review read). Corrections: ad9cdc6 effective Range ramp
 (R1, R2) and Direction carry (D1); 4b5c293 released parameter order kept, v3 rows appended (C1);
 63f9010 SPEC §9.3–9.4 written before the attack tests ran; a0e5822 attack tests and their two
-test hooks; 574472d paired CPU bench mode; ac6e757 install and rollback scripts for review.
+test hooks; 574472d paired CPU bench mode; ac6e757 install and rollback scripts for review;
+adc8b70 docs; b907bfe diagnostics for a macOS-only saved-state failure; a6f79be that check compares
+settled values (SPEC §9.3 (3) amended, disclosed).
 
 Where to look first:
 
@@ -106,8 +108,13 @@ platform specific; compare on one machine.
 
 ## CI
 
-Filled in from the draft PR's workflow run; see the PR checks for the run linked to the head
-commit. A push alone is not proof that the workflow ran.
+Code candidate a6f79be, workflow `ci` run 47979379558: linux-x64, linux-x64-asan-ubsan,
+windows-x64 and macos-arm64 all passed: unit and DSP tests on all three platforms and under
+ASan/UBSan; pluginval VST3 at strictness 10 on Linux, Windows and macOS; `auval -strict` on the AU
+(macOS); the Mac pkg and Windows installer smoke tests. Not run in CI: CLAP validation, any DAW. The earlier run 47974805983 on adc8b70 failed macos-arm64
+only, on the C1 saved-state check (EVIDENCE.md, "Separate finding"); that record is kept. Later
+docs-only commits run the same workflow; see the PR checks for the head. A push alone is not proof
+that the workflow ran.
 
 ## Questions for the Codex review
 
