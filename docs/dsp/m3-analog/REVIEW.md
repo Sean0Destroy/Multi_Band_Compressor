@@ -110,8 +110,9 @@ platform specific; compare on one machine.
 
 Code candidate a6f79be, workflow `ci` run 47979379558: linux-x64, linux-x64-asan-ubsan,
 windows-x64 and macos-arm64 all passed: unit and DSP tests on all three platforms and under
-ASan/UBSan; pluginval VST3 at strictness 10 on Linux, Windows and macOS; `auval -strict` on the AU
-(macOS); the Mac pkg and Windows installer smoke tests. Not run in CI: CLAP validation, any DAW. The earlier run 47974805983 on adc8b70 failed macos-arm64
+ASan/UBSan; pluginval VST3 at strictness 10 on Linux, Windows and macOS; clap-validator on the CLAP on all
+three; `auval -strict` on the AU (macOS); the Mac pkg and Windows installer smoke tests. Not run
+in CI: any DAW, and the M3-A install/rollback scripts on a real Mac. The earlier run 47974805983 on adc8b70 failed macos-arm64
 only, on the C1 saved-state check (EVIDENCE.md, "Separate finding"); that record is kept. Later
 docs-only commits run the same workflow; see the PR checks for the head. A push alone is not proof
 that the workflow ran.
