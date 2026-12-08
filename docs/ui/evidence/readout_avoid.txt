@@ -1,0 +1,4 @@
+3 kHz full-scale test tone fed to the output analyzer at 48 kHz; band 1 = 1.5-9 kHz; pointer on the band body.
+Without read-out: call-out 697.384 17.2424 74.2379 28
+Read-out backing: 305.601 8 648.399 17
+With read-out: visible=1 suppressed=0 call-out 697.384 36.2424 74.2379 28

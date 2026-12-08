@@ -200,23 +200,8 @@ void TlLookAndFeel::drawButtonBackground (juce::Graphics& g, juce::Button& b, co
 
     if (isSegmentCell (b))
     {
-        // The container (Segment) is recessed; the chosen cell is a soft ice pill inside it.
-        const auto pill = r.reduced (2.0f);
-        if (on)
-        {
-            g.setColour (b.isEnabled() ? theme::accent : theme::accent.withAlpha (0.4f));
-            g.fillRoundedRectangle (pill, theme::radiusControl - 2.0f);
-        }
-        else if (highlighted && b.isEnabled())
-        {
-            g.setColour (theme::highlight);
-            g.fillRoundedRectangle (pill, theme::radiusControl - 2.0f);
-        }
-        if (b.hasKeyboardFocus (false))
-        {
-            g.setColour (on ? theme::background : theme::accent);
-            g.drawRoundedRectangle (pill.reduced (0.5f), theme::radiusControl - 2.0f, 1.0f);
-        }
+        drawSegmentCellBackground (g, r, { on, b.isEnabled(), highlighted, b.hasKeyboardFocus (false),
+                                           (bool) b.getProperties().getWithDefault (style::outlined, false) });
         return;
     }
 
@@ -255,6 +240,47 @@ void TlLookAndFeel::drawButtonBackground (juce::Graphics& g, juce::Button& b, co
     }
 }
 
+void TlLookAndFeel::drawSegmentCellBackground (juce::Graphics& g, juce::Rectangle<float> r, SegmentCellState s)
+{
+    // The container (Segment) is recessed; the chosen cell is a soft ice pill inside it.
+    const auto pill = r.reduced (2.0f);
+    const float rad = theme::radiusControl - 2.0f;
+    if (s.on && s.outlined)
+    {
+        // Outlined variant: a dark teal tint with a cyan edge.
+        g.setColour (theme::accent.withAlpha (s.enabled ? 0.10f : 0.05f));
+        g.fillRoundedRectangle (pill, rad);
+        g.setColour (s.enabled ? theme::accent.withAlpha (0.85f) : theme::accent.withAlpha (0.35f));
+        g.drawRoundedRectangle (pill.reduced (0.5f), rad, 1.2f);
+    }
+    else if (s.on)
+    {
+        g.setColour (s.enabled ? theme::accent : theme::accent.withAlpha (0.4f));
+        g.fillRoundedRectangle (pill, rad);
+    }
+    else if (s.highlighted && s.enabled)
+    {
+        g.setColour (theme::highlight);
+        g.fillRoundedRectangle (pill, rad);
+    }
+
+    if (! s.focused)
+        return;
+
+    if (s.outlined)
+    {
+        // Outlined cells keep their cyan edge; focus is a separate pale ring at the cell's own edge,
+        // a dark gap outside the pill, so selection and focus read as two different marks.
+        g.setColour (theme::textHi);
+        g.drawRoundedRectangle (r.reduced (0.5f), rad + 1.5f, 1.0f);
+    }
+    else
+    {
+        g.setColour (s.on ? theme::background : theme::accent);
+        g.drawRoundedRectangle (pill.reduced (0.5f), rad, 1.0f);
+    }
+}
+
 void TlLookAndFeel::drawButtonText (juce::Graphics& g, juce::TextButton& b, bool highlighted, bool)
 {
     const bool on = b.getToggleState();
@@ -264,7 +290,8 @@ void TlLookAndFeel::drawButtonText (juce::Graphics& g, juce::TextButton& b, bool
 
     juce::Colour colour = theme::textMid;
     if (! b.isEnabled())             colour = theme::graphite;
-    else if (on)                     colour = segment ? theme::background : onColour (b);
+    else if (on)                     colour = segment ? ((bool) b.getProperties().getWithDefault (style::outlined, false) ? theme::accent : theme::background)
+                                                      : onColour (b);
     else if (highlighted)            colour = theme::textHi;
 
     g.setColour (colour);
@@ -553,6 +580,7 @@ void Segment::setItems (const juce::StringArray& displayTexts, const juce::Strin
         auto* b = buttons.add (new juce::TextButton (displayTexts[i]));
         b->getProperties().set (style::segment, true);
         if (mono) b->getProperties().set (style::mono, true);
+        if (outlined) b->getProperties().set (style::outlined, true);
         b->setClickingTogglesState (false);
         b->setComponentID (getComponentID());
         b->setTitle (getTitle().isNotEmpty() ? getTitle() + ": " + itemTexts[i] : itemTexts[i]);
@@ -643,6 +671,16 @@ void Segment::resized()
         const int x0 = juce::roundToInt (x), x1 = i == buttons.size() - 1 ? r.getRight() : juce::roundToInt (x + w);
         buttons[i]->setBounds (x0, r.getY(), x1 - x0, r.getHeight());
         x += w;
+    }
+}
+
+void Segment::setOutlinedSelection (bool shouldOutline)
+{
+    outlined = shouldOutline;
+    for (auto* b : buttons)
+    {
+        b->getProperties().set (style::outlined, shouldOutline);
+        b->repaint();
     }
 }
 

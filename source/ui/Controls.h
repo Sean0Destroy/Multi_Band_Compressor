@@ -21,6 +21,7 @@ inline const juce::Identifier mono { "tlMono" };         // text in DM Mono, as 
 inline const juce::Identifier plain { "tlPlain" };       // text as given (not upper case)
 inline const juce::Identifier knob { "tlKnob" };         // rotary slider with a legend under the knob
 inline const juce::Identifier small { "tlSmall" };       // small button text (strip footer, reset)
+inline const juce::Identifier outlined { "tlOutlined" }; // segment cell lit as an outline, not a filled pill
 }
 
 class TlLookAndFeel final : public juce::LookAndFeel_V4
@@ -48,6 +49,14 @@ public:
 
     /** Colour a lit button shows: ice, or amber for bypass and listen (buttonOnColourId). */
     static juce::Colour onColour (const juce::Button&);
+
+    /** What a segment cell's background depends on. drawButtonBackground fills this from the
+        button; it is public so a test can draw the focused state without a desktop window. */
+    struct SegmentCellState
+    {
+        bool on = false, enabled = true, highlighted = false, focused = false, outlined = false;
+    };
+    static void drawSegmentCellBackground (juce::Graphics&, juce::Rectangle<float> cellBounds, SegmentCellState);
 };
 
 /** A legend: upper case, tracked Jost. Its text keeps the case it was given (tests and screen
@@ -186,6 +195,11 @@ public:
     void setSwitchId (const juce::String& componentId, const juce::String& accessibleTitle);
     juce::TextButton* getCell (int index) const { return buttons[index]; }
 
+    /** The lit cell drawn as a cyan outline on a dark tint instead of a filled pill (the analyzer's
+        view tabs). Every other switch keeps the filled pill. */
+    void setOutlinedSelection (bool shouldOutline);
+    bool hasOutlinedSelection() const noexcept { return outlined; }
+
     /** Width the cells need for their text. */
     int getPreferredWidth() const;
 
@@ -201,6 +215,7 @@ private:
     juce::StringArray itemTexts;
     int selected = -1;
     const bool mono;
+    bool outlined = false;
 
     JUCE_DECLARE_NON_COPYABLE_WITH_LEAK_DETECTOR (Segment)
 };

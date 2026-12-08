@@ -5,8 +5,13 @@
 
 namespace tl::ui
 {
-/** Detail controls of the selected band on three tabs.
-      Band:     frequency range, width, knee, range, makeup, mix, character, link, stereo mode, direction
+/** The selected band's panel: title ("BAND 2 · LOW"), Band / Detector / Timing tabs, Solo and
+    Listen; on the left the analog gain-reduction meter (the editor's NeedleMeter, placed here),
+    on the right the controls of the current tab.
+      Band:     the compressor model (Precision; FET Classic and Opto Leveler are shown as not
+                built), Threshold, Ratio, Attack and Release as the large controls, Knee and
+                Makeup beside them, then frequency range, width, range, mix, character, link,
+                stereo mode and direction
       Detector: detector type, RMS blend / time, source (main or the host's sidechain input),
                 channels, detector range (own, another band, custom) with its band or edges
       Timing:   lookahead, adaptive release, frequency-dependent release, transient preservation, and
@@ -16,6 +21,7 @@ class BandInspector final : public juce::Component
 {
 public:
     enum class Tab { Band, Detector, Timing };
+    enum class Model { Precision, FetClassic, OptoLeveler };
 
     explicit BandInspector (PluginProcessor&);
 
@@ -26,32 +32,44 @@ public:
     void setTab (Tab);
     Tab getTab() const noexcept { return tab; }
 
+    /** The component drawn in the meter well on the left (the editor's needle). Not owned. */
+    void setMeterComponent (juce::Component*);
+    juce::Rectangle<int> getMeterBounds() const noexcept { return meterBounds; }
+
     /** Message thread, from the editor's refresh: state-dependent enablement, the list of bands a
-        detector can follow and the sidechain warning. */
+        detector can follow, the sidechain warning and the title. */
     void refresh();
 
     /** True while the selected band listens to an external sidechain that is not connected. */
     bool isSidechainWarningShown() const noexcept { return warning.isVisible(); }
 
-    /** The panel title as drawn: "BAND" next to the slot chip, "NO BAND" when nothing is selected. */
-    juce::String getTitleText() const { return slot > 0 ? "BAND" : "NO BAND"; }
+    /** The panel title as drawn: "BAND 2 · LOW" (slot and name by frequency), "NO BAND" when
+        nothing is selected. */
+    juce::String getTitleText() const;
+
+    /** The compressor model switch. Only Precision exists in the engine (there is no model
+        parameter yet), so it is the lit cell and the other two are disabled, marked "Not built
+        yet". It changes nothing and is never saved. */
+    Segment& getModelSwitch() noexcept { return modelSwitch; }
+    static bool isModelAvailable (Model m) noexcept { return m == Model::Precision; }
 
     void paint (juce::Graphics&) override;
     void resized() override;
 
-    static constexpr int headHeight = 43;
+    static constexpr int headHeight = 46;
+    static constexpr int primaryDiameter = 64, sideDiameter = 44, secondaryDiameter = 38;
 
 private:
     void updateVisibility();
     int choice (std::atomic<float>* v) const noexcept { return v != nullptr ? juce::roundToInt (v->load (std::memory_order_relaxed)) : 0; }
 
-    /** One place in the row: a knob, or one or two drop-downs stacked. */
+    /** One place in a row: a knob, or one or two drop-downs stacked. */
     struct Cell
     {
         std::vector<juce::Component*> parts;
         bool knob;
     };
-    void layoutRow (juce::Rectangle<int> area, const std::vector<Cell>&);
+    void layoutRow (juce::Rectangle<int> area, const std::vector<Cell>&, int knobDiameter);
 
     PluginProcessor& processor;
     int slot = 0;
@@ -61,14 +79,26 @@ private:
     std::atomic<float>* scMode = nullptr;
     std::atomic<float>* stereoMode = nullptr;
     std::atomic<float>* scChan = nullptr;
+    std::atomic<float>* fLo = nullptr;
+    std::atomic<float>* fHi = nullptr;
     std::atomic<float>* lowLatencyOn = nullptr;   // global: greys the lookahead and Fixed Latency while on
+    juce::String shownTitle;
+
+    juce::Component* meter = nullptr;
+    juce::Rectangle<int> meterBounds;
+    int primaryRuleY = -1, sideRuleX = -1;
+    juce::Rectangle<int> sideCaptionBounds;
 
     juce::Label hint, warning, timingNote;
     Segment tabs;
+    Segment modelSwitch;
     juce::TextButton soloButton, listenButton;
 
-    // Band tab
-    ParamKnob lowFreq, highFreq, width, knee, range, makeup, mix, character, link;
+    // Band tab: the large controls, then the secondary row
+    ParamKnob threshold { 13.0f, 10.0f, 0.24f }, ratio { 13.0f, 10.0f, 0.24f },
+              attack { 13.0f, 10.0f, 0.24f }, release { 13.0f, 10.0f, 0.24f };
+    ParamKnob knee, makeup;
+    ParamKnob lowFreq, highFreq, width, range, mix, character, link;
     ParamCombo stereo, direction;
 
     // Detector tab
