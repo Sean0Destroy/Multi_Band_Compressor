@@ -27,6 +27,7 @@ failing gate: three fix attempts, then diagnosis and a written decision. Attempt
 | A4 plugin, inspector Model tab, schema v3, state | Claude | A2, A3 | `source/ParameterSchema.*`, `source/ui/BandInspector.*`, `source/PluginProcessor.*` | done | 1 | layer 3 log |
 | A4 CPU budget | Claude | A4 | `AnalogModels.h`, `bench/Benchmark.cpp` | Opto 50 % FAIL (marginal) | 1 rewrite (exp/log, caching) | `evidence/bench_*` |
 | A5 same-family code review and fixes | reviewer sub-agent (Opus 5.5), fixes by Claude | A4 | `DynamicsCore.*`, `AnalogModels.h`, tests | done | 2 (first fix read overwritten state) | EVIDENCE.md, d21d875 |
+| A5 Windows CI: two existing tests overflowed the 1 MB stack (engine object grew by 157 KB) | Claude | A5 | `source/dsp/BandEngineBase.*` | done (619daac) | 1 | CI run on PR 23 |
 | A5 evidence, kit, review packet, draft PR | Claude | A4 | `docs/dsp/m3-analog/*`, `tests/M3aRenderKit.cpp` | done (CI per REVIEW.md) | 1 | this folder |
 | Listening in Cubase | Sean | A5 | | PENDING | | checklist below |
 | Codex review | Sean (runs Codex) | A5 | | PENDING | | REVIEW.md |

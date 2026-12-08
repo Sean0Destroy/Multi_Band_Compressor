@@ -2,7 +2,7 @@
 
 Staged here, in Multiband, for a later TLAI ingestion. TLAI itself and its schema were not changed.
 Source repository: Sean0Destroy/Multi_Band_Compressor, branch `feature/m3a-analog-models`, code
-at d21d875. Evidence states use TLAI's words: hypothesis, literature-supported,
+at 619daac. Evidence states use TLAI's words: hypothesis, literature-supported,
 experimentally verified (this repo's tests, one platform), independently reproduced (none yet).
 Human listening: none yet for any note. Commercial reuse: all code here is original to the repo.
 
@@ -77,3 +77,11 @@ Human listening: none yet for any note. Commercial reuse: all code here is origi
   overwrite the old state. Priming from the fast smoother alone gave a 13.12 dB step; the fix
   gives 0.0008 dB. An upward-expanding source cannot be continued by a cut-only target.
 - Evidence: experimentally verified (`tests/BandModelTests.cpp` 10b).
+
+## N10. Fixed-size buffers inside DSP objects can break tests on Windows only
+
+- What: adding 128 KB of fixed delay lines to an engine object took two stack-constructed
+  engines past Windows' 1 MB default stack (SIGSEGV in two existing tests) while Linux and macOS
+  (8 MB) passed. Large fixed buffers belong in a heap block made with the object; running the
+  suite under `ulimit -s 1024` on Linux reproduces the Windows limit cheaply.
+- Evidence: experimentally verified (CI run on PR 23; fix 619daac).

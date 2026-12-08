@@ -11,8 +11,8 @@ does not count as independent approval.
 | Repository | Sean0Destroy/Multi_Band_Compressor |
 | Base | `main` 478c7fa4178600b5acb1cd1883bf2e6b66dbdb1a |
 | Branch | `feature/m3a-analog-models` |
-| Code candidate | d21d875 (last commit that changes code or tests) |
-| Head | the branch tip; the commits after d21d875 change only `docs/`, `CLAUDE.md` and `AGENTS.md` |
+| Code candidate | 619daac (last commit that changes code or tests) |
+| Head | the branch tip; the commits after 619daac change only `docs/` |
 | Diff | `git diff 478c7fa...feature/m3a-analog-models` (29 code/test files, about +3500 / −300, plus docs) |
 | Contract | `docs/dsp/m3-analog/SPEC.md` (frozen method in §8) |
 | Results | `docs/dsp/m3-analog/EVIDENCE.md` |
@@ -21,7 +21,8 @@ Commits, oldest first: 45a3983 cores and engine integration, legacy fingerprint 
 2520f22 schema v3 parameters; 231440d inspector Model tab; e48347f binding audit; 7353ef3 layer-1
 tests and negative controls; b82adab band and plugin tests plus a test-only applied-gain trace;
 c1cf426 cheaper cores, bench scenarios, kit renderer; 3c924e4 kit sources at −12 dBFS; a7b4d8d
-presets, deterministic start, bypass, 44.1/96 kHz; d21d875 same-family review fixes.
+presets, deterministic start, bypass, 44.1/96 kHz; d21d875 same-family review fixes; a51f443
+docs and agent pointers; 619daac drive delay lines on the heap (Windows CI stack overflow).
 
 Where to look first:
 

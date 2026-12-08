@@ -1,9 +1,10 @@
 # M3-A evidence
 
 Candidate: branch `feature/m3a-analog-models`, base `main` 478c7fa4178600b5acb1cd1883bf2e6b66dbdb1a.
-Code candidate: d21d875 (the last code commit; later commits on the branch change only documents).
-Every log in `evidence/` except `bench_m3a.txt` was produced at d21d875; `bench_m3a.txt` was
-measured at c1cf426 and `bench_m3a_d21d875.txt` repeats it at d21d875.
+Code candidate: 619daac (the last code commit; later commits on the branch change only documents).
+The test logs in `evidence/` were produced at 619daac. The CPU logs were measured at c1cf426
+(`bench_m3a.txt`) and d21d875 (`bench_m3a_d21d875.txt`); 619daac only moved the drive delay lines
+to the heap.
 Platform for everything below: Linux x86_64, GCC 13.3, Release, Ninja, a shared 4-vCPU virtual
 machine. CI platforms (macOS arm64, Windows x64, Linux ASan/UBSan, pluginval, auval,
 clap-validator) are reported in REVIEW.md once the draft PR's workflow has run.
@@ -30,7 +31,7 @@ All under `/mnt/project-files/multi-comp/m3a/` (the project's shared folder; has
 | `evidence/ctest_full.txt` | Full test suite |
 | `evidence/bench_m3a.txt` | CPU benchmark, two runs at c1cf426 |
 | `evidence/bench_m3a_d21d875.txt` | CPU benchmark, two runs at d21d875 |
-| `listening_kit/` | 43 synthetic renders (6 sources x bypass, Precision, FET, Opto; uncompensated and level-matched), `manifest.csv`, `SHA256SUMS`. Re-rendered at d21d875: every file's audio is sample-identical to the stored kit |
+| `listening_kit/` | 43 synthetic renders (6 sources x bypass, Precision, FET, Opto; uncompensated and level-matched), `manifest.csv`, `SHA256SUMS`. Re-rendered at d21d875 and 619daac: every file's audio is sample-identical to the stored kit (the stored files also carry a C2PA metadata chunk added by the file store, so their bytes and `SHA256SUMS` differ from a fresh render) |
 
 ## Commands
 
@@ -145,7 +146,9 @@ Precision run beside it. Under the frozen method the status stays FAIL; a quiet 
 Mac Studio, `tl_bench` from the same commit) is the way to settle it. Before the exp/log rewrite of
 the cores the model scenarios were 1.6x–3.3x the baseline. Memory: the models add per-band state
 and one drive delay line per band and channel, allocated in prepare; no audio-thread allocation
-(test 10). Peak memory on identified hardware: NOT MEASURED.
+(test 10). Engine object size (GCC, x86_64): 385 KB on main, 411 KB with M3-A; the drive delay
+lines (128 KB) are a separate heap block made with the engine. Peak memory on identified
+hardware: NOT MEASURED.
 
 ### Not run in M3-A
 
