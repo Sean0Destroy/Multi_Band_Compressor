@@ -48,12 +48,13 @@ inline const juce::Colour ivory      { 0xfff1e8d2 };   // the gain-reduction met
 inline const juce::Colour ivoryShade { 0xffd9ccad };   // its lower edge (face gradient)
 inline const juce::Colour ivoryInk   { 0xff2b2722 };   // scale, figures and needle on the ivory face
 
-/** Permanent slot colours (slot 1..8), pastel. Always shown together with the slot number. */
+/** Permanent slot colours (slot 1..8), pastel. Always shown together with the slot number.
+    Slot 4 is cyan and slot 5 green, as the approved reference (they were the other way round). */
 inline juce::Colour slotColour (int slot) noexcept
 {
     static const std::array<juce::uint32, schema::kActiveSlots> c {
-        0xfff28b9a, 0xfff6b577, 0xffead473, 0xff91d5a0,
-        0xff7fd3c8, 0xff8cc4f0, 0xffb3a9f2, 0xffe39bd8 };
+        0xfff28b9a, 0xfff6b577, 0xffead473, 0xff6fd8ee,
+        0xff91d5a0, 0xff8cc4f0, 0xffb3a9f2, 0xffe39bd8 };
     return juce::Colour (c[(size_t) juce::jlimit (1, schema::kActiveSlots, slot) - 1]);
 }
 
@@ -130,6 +131,8 @@ void drawCard (juce::Graphics&, juce::Rectangle<float>, bool selected);
 void drawSlotChip (juce::Graphics&, juce::Rectangle<float>, int slot, float fontHeight);
 /** The faceplate behind everything: a navy gradient with two soft glows. */
 void drawBackdrop (juce::Graphics&, juce::Rectangle<float>);
+/** The fill gradient of a module (drawModule) spanning `r`. */
+juce::ColourGradient moduleGradient (juce::Rectangle<float> r);
 /** The Tone Legion Facet emblem, its 64-unit box mapped onto `box`. `wordWeight` uses the heavier
     strokes of the emblem that stands in for the O of the word mark. */
 void drawEmblem (juce::Graphics&, juce::Rectangle<float> box, bool wordWeight);
@@ -151,5 +154,7 @@ inline double contrastRatio (juce::Colour a, juce::Colour b) noexcept
 inline const juce::Colour spectrumIn      { 0xff7d74d6 };   // input trace: quiet indigo, under the output
 inline const juce::Colour spectrumAmber   { 0xfff0a948 };   // the selected band's region and edges
 inline const juce::Colour spectrumCallout { 0xffe4f0f8 };   // peak call-out text, leader and diamond
+inline const juce::Colour plotBackground  { 0xff0f1c2f };
+inline const juce::Colour spectrumFill    { 0xff22b4c2 };   // the output trace's fill: deeper teal than its edge   // the analyzer plot: deep navy, darker than the module
 // ---- end Spectrum (W1) ----
 } // namespace tl::ui::theme

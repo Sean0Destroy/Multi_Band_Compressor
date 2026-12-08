@@ -2139,12 +2139,17 @@ TEST_CASE ("Editor screenshots", "[.screenshot]")
             nowMs += 999.0;
             v.updatePeakHover();
             CHECK_FALSE (v.isPeakCalloutVisible());
+            save (v, "tone_hover_999ms_spectrum_only");
             nowMs += 1.0;
             v.updatePeakHover();
             CHECK (v.isPeakCalloutVisible());
             v.repaint();
             save (*r.editor, "approved_hover_visible");
-            save (v, "approved_hover_visible_spectrum_only");
+            save (v, "tone_hover_1000ms_spectrum_only");
+            juce::File (dir).getChildFile ("tone_hover_readout.txt")
+                .replaceWithText ("Three-tone fixture (white noise 0.08 + 235 Hz 0.35, 1.6 kHz 0.12, 6.4 kHz 0.06), 48 kHz.\n"
+                                  "Pointer at x(235 Hz), 60 % down the plot. Injected clock.\n"
+                                  "999 ms: visible=0\n1000 ms: visible=1, read-out " + juce::String (v.getPeakCalloutHz(), 2) + " Hz\n");
             v.hoverExit();
             v.setClockForTesting ({});
         }
@@ -2169,6 +2174,118 @@ TEST_CASE ("Editor screenshots", "[.screenshot]")
         r.editor->refreshFromProcessor();
         save (*r.editor, "approved_scale_125_hidpi", 2.0f);
         r.editor->setUiScalePercent (100);
+    }
+
+    // Visual evidence on broadband, music-like material (the project owns no recording). A
+    // deterministic synthetic mix, seeded, 48 kHz, identical on both channels:
+    //   pink noise (Kellet filter on juce::Random seed 1234, ~ -32 dBFS RMS)
+    //   + kick every 500 ms (sine sweeping 110 -> 48 Hz, 180 ms decay, peak 0.5)
+    //   + bass A1 55 Hz (band-limited saw, 24 harmonics, 0.16 / n, retriggered with the kick)
+    //   + pad A3 / C#4 / E4 (6 harmonics each, 0.04 / n)
+    //   + hats every 125 ms (differentiated noise, 25 ms decay, 0.12).
+    // Same processor state as the shots above (4 bands at -30 dB threshold, band 2 selected),
+    // 1360 x 896 at 2x, 1.28 s of audio in 2048-sample chunks, captured after the last refresh.
+    {
+        Rig r;
+        REQUIRE (r.editor != nullptr);
+        for (int i = 0; i < 4; ++i) r.proc.getBandSlots().createBand();
+        const float edges[4][2] { { 20.0f, 120.0f }, { 120.0f, 400.0f }, { 400.0f, 1800.0f }, { 2000.0f, 6000.0f } };
+        for (int slot = 1; slot <= 4; ++slot)
+        {
+            setPlain (r.proc, id (slot, schema::band::fLo), edges[slot - 1][0]);
+            setPlain (r.proc, id (slot, schema::band::fHi), edges[slot - 1][1]);
+            setPlain (r.proc, id (slot, schema::band::thresh), -30.0f);
+        }
+
+        struct MusicFixture
+        {
+            juce::Random rng { 1234 };
+            double b0 = 0, b1 = 0, b2 = 0, b3 = 0, b4 = 0, b5 = 0, b6 = 0;
+            double hatPrev = 0.0;
+            std::int64_t n = 0;
+            float next()
+            {
+                constexpr double fs = 48000.0, twoPi = juce::MathConstants<double>::twoPi;
+                const double t = (double) n / fs;
+                const double white = rng.nextFloat() * 2.0 - 1.0;
+                b0 = 0.99886 * b0 + white * 0.0555179; b1 = 0.99332 * b1 + white * 0.0750759;
+                b2 = 0.96900 * b2 + white * 0.1538520; b3 = 0.86650 * b3 + white * 0.3104856;
+                b4 = 0.55000 * b4 + white * 0.5329522; b5 = -0.7616 * b5 - white * 0.0168980;
+                const double pink = (b0 + b1 + b2 + b3 + b4 + b5 + b6 + white * 0.5362) * 0.11;
+                b6 = white * 0.115926;
+                double v = 0.22 * pink;
+
+                const double beat = std::fmod (t, 0.5);
+                const double kickPhase = twoPi * (48.0 * beat + (110.0 - 48.0) * 0.04 * (1.0 - std::exp (-beat / 0.04)));
+                v += 0.5 * std::exp (-beat / 0.18) * std::sin (kickPhase);
+
+                const double bassEnv = 0.4 + 0.6 * std::exp (-beat / 0.3);
+                for (int h = 1; h <= 24; ++h)
+                    v += bassEnv * 0.16 / h * std::sin (twoPi * 55.0 * h * t);
+
+                for (double f0 : { 220.0, 277.18, 329.63 })
+                    for (int h = 1; h <= 6; ++h)
+                        v += 0.04 / h * std::sin (twoPi * f0 * h * t + h);
+
+                const double hatBeat = std::fmod (t, 0.125);
+                const double hn = rng.nextFloat() * 2.0 - 1.0;
+                v += 0.12 * std::exp (-hatBeat / 0.025) * (hn - hatPrev) * 0.5;
+                hatPrev = hn;
+                ++n;
+                return (float) v;
+            }
+        } music;
+
+        test::OfflineRenderer renderer (r.proc);
+        REQUIRE (renderer.prepare (48000.0, 512, {}));
+        r.editor->setSize (1360, 896);
+        for (int i = 0; i < 30; ++i)
+        {
+            juce::AudioBuffer<float> b (2, 2048);
+            for (int k = 0; k < 2048; ++k)
+            {
+                const float x = music.next();
+                b.setSample (0, k, x);
+                b.setSample (1, k, x);
+            }
+            renderer.render (b, nullptr, { 512 });
+            r.editor->refreshFromProcessor();
+        }
+        r.editor->selectSlot (2);
+        r.editor->refreshFromProcessor();
+        save (*r.editor, "music_default");
+        save (r.editor->getSpectrum(), "music_default_spectrum_only");
+
+        // A visible peak read-out on this material: the pointer steps right from 40 Hz (8 px
+        // steps, mid-height, never on a handle) and stays one second at each spot until the first
+        // spot with a qualifying peak; the frequency shown is whatever the analyzer measured.
+        auto& v = r.editor->getSpectrum();
+        double nowMs = 20000.0;
+        v.setClockForTesting ([&nowMs] { return nowMs; });
+        bool shown = false;
+        for (float x = v.xForFrequency (40.0); x < v.plotBounds().getRight() && ! shown; x += 8.0f)
+        {
+            v.hoverExit();
+            v.hoverAt ({ x, v.plotBounds().getY() + v.plotBounds().getHeight() * 0.55f });
+            nowMs += 999.0;
+            v.updatePeakHover();
+            CHECK_FALSE (v.isPeakCalloutVisible());
+            nowMs += 1.0;
+            v.updatePeakHover();
+            shown = v.isPeakCalloutVisible();
+        }
+        CHECK (shown);
+        if (shown)
+        {
+            save (*r.editor, "music_hover_visible");
+            save (v, "music_hover_visible_spectrum_only");
+            juce::File (dir).getChildFile ("music_hover_readout.txt")
+                .replaceWithText ("Broadband/music fixture (see EditorTests.cpp), 48 kHz, 1.28 s, 4 bands at -30 dB.\n"
+                                  "Read-out " + juce::String (v.getPeakCalloutHz(), 2) + " Hz, call-out bounds "
+                                  + v.getPeakCalloutBounds().toString() + "\n");
+        }
+        v.hoverExit();
+        v.setClockForTesting ({});
     }
 }
 

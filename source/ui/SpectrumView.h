@@ -37,6 +37,10 @@ public:
     ~SpectrumView() override;
 
     void setSelectedSlot (int slot);
+
+    /** The display module this view sits in, in this view's coordinates: the view paints that
+        surface around its plot so the plot is the only dark rectangle (no nested well). */
+    void setModuleBackdrop (juce::Rectangle<float> moduleInViewCoordinates) { moduleBackdrop = moduleInViewCoordinates; }
     int getSelectedSlot() const noexcept { return selectedSlot; }
 
     std::function<void (int slot)> onSelect;        // a band was clicked or created
@@ -77,7 +81,7 @@ public:
     /** Sets a band's direction and range from a signed amount (as a vertical drag does). */
     void setDynamics (int slot, double signedDb);
     static constexpr double maxDynamicsDb = 48.0;   // the Range parameter's maximum
-    static constexpr float dotRadius = 7.0f, dotGrabPixels = 10.0f, arrowGrabPixels = 9.0f;
+    static constexpr float dotRadius = 9.0f, dotGrabPixels = 10.0f, arrowGrabPixels = 9.0f;
     static constexpr float arrowMinOffset = 16.0f;  // the marker stays this far from the dot at Range 0
 
     // ---- What is drawn (also for tests) -------------------------------------------------------
@@ -213,6 +217,8 @@ private:
 
     // Reused by paint (message thread only), so nothing is allocated per frame once warmed up.
     mutable std::vector<float> paintTrace;
+    juce::Rectangle<float> moduleBackdrop;
+    mutable std::vector<float> binPower;              // fillTrace scratch: analyzer bins as power
     mutable juce::Path pathLine, pathArea;
 
     JUCE_DECLARE_NON_COPYABLE_WITH_LEAK_DETECTOR (SpectrumView)

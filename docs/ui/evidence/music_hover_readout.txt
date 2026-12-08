@@ -1,0 +1,2 @@
+Broadband/music fixture (see EditorTests.cpp), 48 kHz, 1.28 s, 4 bands at -30 dB.
+Read-out 51.70 Hz, call-out bounds 157.719 44.7693 66.5679 28

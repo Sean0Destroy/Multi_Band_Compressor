@@ -780,7 +780,7 @@ TEST_CASE ("Spectrum hover: a plot too small for any placement suppresses the ca
     v.updatePeakHover();
     REQUIRE (v.isPeakCalloutVisible());
 
-    v.setSize (300, 60);                       // no room for text and leader
+    v.setSize (300, 44);                       // a 20 px plot: no room for text and leader
     INFO ("plot " << v.plotBounds().toString());
     v.hoverAt (r.at (1000.0));
     r.nowMs += 1000.0;
@@ -861,8 +861,8 @@ TEST_CASE ("Spectrum hover: handles beside the peak force the old fallback; no o
         {
             const juce::Point<float> end { diamond.x + sx * 11.0f, diamond.y + sy * 13.0f };
             const float cy = end.y + sy * 2.0f;
-            const auto text = sx > 0.0f ? juce::Rectangle<float> (end.x + 3.0f, cy - 7.5f, textW, 15.0f)
-                                        : juce::Rectangle<float> (end.x - 3.0f - textW, cy - 7.5f, textW, 15.0f);
+            const auto text = sx > 0.0f ? juce::Rectangle<float> (end.x + 3.0f, cy - 8.5f, textW, 17.0f)
+                                        : juce::Rectangle<float> (end.x - 3.0f - textW, cy - 8.5f, textW, 17.0f);
             const auto all = text.getUnion (juce::Rectangle<float> (9.0f, 9.0f).withCentre (diamond));
             INFO ("base placement " << sx << "," << sy << " " << all.toString());
             CHECK ((! plot.contains (all) || hitsHandle (all)));

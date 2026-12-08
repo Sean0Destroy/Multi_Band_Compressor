@@ -702,10 +702,8 @@ void PluginEditor::paintContent (juce::Graphics& g)
     // The display panel: one module around the tab strip and the view.
     if (! displayBounds.isEmpty())
     {
+        // No rule under the tabs: the analyzer plot itself is the only frame inside the module.
         theme::drawModule (g, displayBounds.toFloat());
-        g.setColour (theme::lattice.withAlpha (0.7f));
-        g.fillRect ((float) displayBounds.getX() + 1.0f, (float) (displayBounds.getY() + theme::displayTabHeight),
-                    (float) displayBounds.getWidth() - 2.0f, 1.0f);
     }
 
     // The master strip and the lines between its sections.
@@ -837,6 +835,7 @@ void PluginEditor::layoutContent()
         const auto viewArea = left.reduced (4, 0).withTrimmedBottom (4);
         if (viewArea != spectrum.getBounds()) spectrum.resetPeakHover();
         spectrum.setBounds (viewArea);
+        spectrum.setModuleBackdrop (displayBounds.toFloat() - viewArea.getPosition().toFloat());
         dynamics.setBounds (viewArea);
         routing.setBounds (viewArea);
     }
