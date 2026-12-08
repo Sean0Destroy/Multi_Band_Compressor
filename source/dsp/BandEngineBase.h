@@ -2,6 +2,7 @@
 
 #include <atomic>
 #include <cstdint>
+#include <memory>
 
 #include "A3Model.h"
 #include "Character.h"
@@ -212,7 +213,11 @@ private:
     FadingDelayLine audioDelay[kMaxChannels];
     FadingDelayLine gainDelay[kMaxBands][kMaxChannels];
     // The model colour drive, delayed exactly like the band's gains (neutral history: 0).
-    FadingDelayLine driveDelay[kMaxBands][kMaxChannels];
+    // On the heap (allocated with the engine, never on the audio thread): 128 KB that would
+    // otherwise sit inside the engine object and push a stack-constructed engine pair past
+    // Windows' 1 MB default stack.
+    struct DriveDelayLines { FadingDelayLine line[kMaxBands][kMaxChannels]; };
+    std::unique_ptr<DriveDelayLines> driveDelays = std::make_unique<DriveDelayLines>();
     int driveNeutralWritten[kMaxBands] {};
     float lookFade[kChunk] {};
     void resetLookaheadLines() noexcept;

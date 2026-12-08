@@ -169,7 +169,7 @@ bool BandEngineBase::continueFrom (const IBandEngine& running) noexcept
         modelColour[b] = from->modelColour[b];
         driveNeutralWritten[b] = from->driveNeutralWritten[b];
         for (int c = 0; c < kMaxChannels; ++c)
-            driveDelay[b][c] = from->driveDelay[b][c];
+            driveDelays->line[b][c] = from->driveDelays->line[b][c];
     }
     characterDelay = from->characterDelay;
     characterMix = from->characterMix;
@@ -559,7 +559,7 @@ void BandEngineBase::resetLookaheadLines() noexcept
     for (auto& d : audioDelay) d.fill (0.0f);
     for (auto& band : gainDelay) for (auto& d : band) d.fill (1.0f);
     for (auto& w : gainNeutralWritten) w = kLookaheadRing;
-    for (auto& band : driveDelay) for (auto& d : band) d.fill (0.0f);
+    for (auto& band : driveDelays->line) for (auto& d : band) d.fill (0.0f);
     for (auto& w : driveNeutralWritten) w = kLookaheadRing;
 }
 
@@ -620,7 +620,7 @@ void BandEngineBase::applyLookahead (float* const* channels, int nCh, int offset
             }
             if (driveNeutralWritten[bi] < kLookaheadRing)
             {
-                for (auto& line : driveDelay[bi])
+                for (auto& line : driveDelays->line[bi])
                     for (int j = 0; j < n; ++j)
                         line.buffer[(lookWrite + j) & (kLookaheadRing - 1)] = 0.0f;
                 driveNeutralWritten[bi] = std::min (kLookaheadRing, driveNeutralWritten[bi] + n);
@@ -638,11 +638,11 @@ void BandEngineBase::applyLookahead (float* const* channels, int nCh, int offset
         {
             driveNeutralWritten[bi] = 0;
             for (int c = 0; c < nCh; ++c)
-                driveDelay[bi][c].process (core.mutableModelDrive (bi, c), n, lookWrite, lookCurrent.gain[bi], to.gain[bi], fade);
+                driveDelays->line[bi][c].process (core.mutableModelDrive (bi, c), n, lookWrite, lookCurrent.gain[bi], to.gain[bi], fade);
         }
         else if (driveNeutralWritten[bi] < kLookaheadRing)
         {
-            for (auto& line : driveDelay[bi])
+            for (auto& line : driveDelays->line[bi])
                 for (int j = 0; j < n; ++j)
                     line.buffer[(lookWrite + j) & (kLookaheadRing - 1)] = 0.0f;
             driveNeutralWritten[bi] = std::min (kLookaheadRing, driveNeutralWritten[bi] + n);
