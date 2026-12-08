@@ -1,7 +1,7 @@
 # M3-A: FET Classic and Opto Leveler band models — signal-flow contract
 
 Status: frozen for the M3-A candidate (A1 gate, Dec 7 2026) after a same-family (Claude) review
-whose 3 blockers and 9 should-fix findings are folded in below (REVIEW.md lists them). Changes after
+whose 3 blockers and 9 should-fix findings are folded in below. Changes after
 this point are recorded in EVIDENCE.md with the reason; failed gates are never loosened retroactively.
 
 Baseline: `main` 478c7fa. Branch: `feature/m3a-analog-models`.
