@@ -3,8 +3,10 @@
 Branch `integration/m3a-soft-glass-round2`. Worker record; visual acceptance stays with the owner
 (nothing here claims it). Same model family, no Codex review.
 
-Not to be confused with `integration/m3a-soft-glass` (7e8123a), another session's merge of PR 22
-1e86645 with the round 1 DSP only; it was left as pushed.
+Primary M3-A integration candidate (owner decision, 8 Dec): draft PR 24 at 630b191, frozen for
+Cubase testing. `integration/m3a-soft-glass` (7e8123a), another session's merge of PR 22 1e86645
+with the round 1 DSP only, is superseded: checked on 8 Dec, it holds no change this candidate needs
+(see `docs/dsp/m3-analog/HANDOFF.md`). It is kept as pushed.
 
 ## 1. Inputs
 
@@ -136,7 +138,8 @@ component snapshots, Linux software renderer, broadband/music fixture of `Editor
 
 ## 8. Not verified
 
-Any DAW (Cubase included), a real HiDPI display (only 2x component snapshots), macOS / Windows
-builds and CI for this branch, screen-reader behaviour, the drop-down popup itself (opened by a real
+CI for this branch passes at 630b191 (run 47997145739: Linux, Linux ASan/UBSan, Windows, macOS
+arm64, with pluginval at strictness 10, clap-validator, auval and the installer smoke tests).
+Not verified: any DAW (Cubase included), a real HiDPI display (only 2x component snapshots), screen-reader behaviour, the drop-down popup itself (opened by a real
 mouse; tests drive the combo's selection, which is what the popup's result does). Owner visual
 acceptance and owner listening are pending.

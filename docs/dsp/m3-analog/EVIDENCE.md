@@ -286,6 +286,8 @@ figures beyond noise: per-curve constants of the antiderivative precomputed, and
 of the Opto core's tick. A cheaper colour (approximated curve or antiderivative, or ADAA only above
 a level) would change the sound and the kit, so it is a decision for the owner, not applied. The
 budget has not been changed.
+Owner decision, 8 Dec: the colour algorithm and the 2x budget stay; the Mac Studio measurements
+decide whether more optimisation is needed.
 
 ### Not run in M3-A
 

@@ -2,16 +2,36 @@
 
 ## Integrated candidate (round 2): Mac Studio handoff
 
-What it is: the corrected M3-A DSP (round 2, PR 23 head c50cf7a) merged with the Soft Glass UI
-(PR 22, reviewed at 40cdcfe, head 1e86645 merged in) on branch `integration/m3a-soft-glass-round2`, draft integration PR. The exact
-commit to install is the integration PR's head, given in its description and in the report; the
-install script refuses any other. PR 22 and PR 23 stay as they are. Nothing is merged to main,
-released or installed by Claude.
+What it is: the corrected M3-A DSP (round 2, PR 23 head 5a8f0c9, code 2c233c3) merged with the
+Soft Glass UI (PR 22, reviewed at 40cdcfe, head 1e86645 merged in) on branch
+`integration/m3a-soft-glass-round2`, draft PR 24. The tested candidate is **630b191** (CI run
+47997145739: all four jobs pass). Commits after 630b191 change only `docs/`; the code is frozen
+there for Cubase testing. The install script installs the exact commit you give it and refuses any
+other: give it the branch head (shown by `git rev-parse HEAD` after the fetch below) and check that
+its code is 630b191's with
+`git diff --quiet 630b191 HEAD -- source tests bench CMakeLists.txt && echo "code = 630b191"`.
+PR 22 and PR 23 stay as they are. Nothing is merged to main, released or installed by Claude.
 
-A second branch, `integration/m3a-soft-glass` (7e8123a), was pushed by another session from PR 22's
-side: PR 22 1e86645 with the round 1 DSP (34c1397) only, no round 2 fixes and no C7 scripts. It was
-left untouched. This round 2 candidate is the one these instructions install; which one to keep is
-the owner's choice.
+Superseded: `integration/m3a-soft-glass` (7e8123a), an earlier integration pushed by another
+session (PR 22 1e86645 with the round 1 DSP 34c1397). Checked on 8 Dec: it has no change that this
+candidate needs. Its DSP lacks the round 2 fixes; its UI is another implementation of the same
+model selectors and panels (this one adds the model dynamics curve and sidechain view); its
+install-script logic test is covered by the C7 failure-injection tests here; the rest is its own
+record document and screenshots. The branch is kept, not deleted or merged.
+
+Owner decisions (Sean, 8 Dec; recorded, not reinterpreted):
+
+1. PR 24 (`integration/m3a-soft-glass-round2`, 630b191) is the primary M3-A integration candidate;
+   PRs 22 and 23 are kept; 7e8123a is superseded; no branch deleted, nothing merged to main.
+2. The Opto colour algorithm and the 2x CPU budget stay; Mac Studio measurements decide whether
+   more optimisation is needed.
+3. The C8.2 result (2.95 dB against the 3 dB target) stays a recorded failure; the model is not
+   retuned for it. Controlled listening may proceed; this is not acceptance of that gate.
+4. The original FET attack measurement stays INVALID on record, beside the passing replacement.
+5. The implementation is frozen for Cubase testing: no cosmetic changes, DSP research or new
+   models. The Codex review stays pending, scoped to this exact candidate.
+6. Next development decisions wait on the Mac Studio benchmark, Cubase listening, visual acceptance
+   and the independent review. No release, no merge.
 
 Plug-in identity (unchanged from main): name Tone Legion Multiband; bundle ID
 `com.tonelegion.multiband`; AU `aufx` / subtype `Tlmb` / manufacturer `Tlgn` (placeholder codes, still

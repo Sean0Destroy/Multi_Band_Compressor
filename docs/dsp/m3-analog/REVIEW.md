@@ -13,7 +13,8 @@ same-family review (a second Claude Opus 5.5 session) does not count as independ
 ## Integrated candidate (round 2)
 
 The same DSP merged with the Soft Glass UI on branch `integration/m3a-soft-glass-round2` (separate
-draft PR; PR 22 and PR 23 left as they are). Inputs: PR 23 head 5a8f0c9 (code 2c233c3), PR 22
+draft PR 24; PR 22 and PR 23 left as they are). The Codex review is scoped to this exact candidate:
+**630b191** (commits after it change only `docs/`). Inputs: PR 23 head 5a8f0c9 (code 2c233c3), PR 22
 reviewed at 40cdcfe, head 1e86645 merged in, base 478c7fa. Diff for the UI side:
 `git diff origin/claude/happy-hamilton-sjg1nb...integration/m3a-soft-glass-round2 -- source/ui tests`.
 Record: `docs/ui/INTEGRATION_M3A.md` (conflict resolutions, what is bound to what, per-model control
@@ -142,8 +143,12 @@ platform specific; compare on one machine.
 
 ## CI
 
-Round 2 code candidate 2c233c3: see the PR checks for head c50cf7a (workflow `ci` run
-47995514217). Round 1 code candidate a6f79be, workflow `ci` run 47979379558: linux-x64, linux-x64-asan-ubsan,
+Integrated candidate 630b191 (PR 24), workflow `ci` run 47997145739: linux-x64,
+linux-x64-asan-ubsan, windows-x64 and macos-arm64 all passed, including pluginval VST3 at
+strictness 10 on all three platforms, clap-validator on all three, `auval` on macOS, the Mac pkg
+and Windows installer smoke tests, and the tests under ASan/UBSan. Round 2 code 2c233c3 on PR 23
+head 5a8f0c9: run 47997064832, all four jobs passed (the earlier run 47995514217 on c50cf7a was
+cancelled by that push). Round 1 code candidate a6f79be, workflow `ci` run 47979379558: linux-x64, linux-x64-asan-ubsan,
 windows-x64 and macos-arm64 all passed: unit and DSP tests on all three platforms and under
 ASan/UBSan; pluginval VST3 at strictness 10 on Linux, Windows and macOS; clap-validator on the CLAP on all
 three; `auval -strict` on the AU (macOS); the Mac pkg and Windows installer smoke tests. Not run
@@ -175,7 +180,7 @@ that the workflow ran.
 
 ## Questions for Sean
 
-1. CPU: Opto with colour sits at the 2x line here (FAIL on record). After `tl_bench 2 paired 16`
-   on the Mac Studio, keep the budget as is and the FAIL if it stays over, or choose a cheaper
-   colour (it would change the sound and needs a listen)?
-2. Listening and merge remain yours (HANDOFF.md).
+Decided on 8 Dec (HANDOFF.md, "Owner decisions"): the Opto colour algorithm and the 2x budget stay
+until the Mac Studio benchmark; the C8.2 miss and the INVALID attack result stay on record; the
+candidate is frozen for Cubase testing. Still yours: the Mac Studio benchmark, listening, visual
+acceptance, the Codex review and any merge.
