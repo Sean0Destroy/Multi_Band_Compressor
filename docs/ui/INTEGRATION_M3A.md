@@ -8,7 +8,7 @@ Branch `integration/m3a-soft-glass`. Worker record; visual acceptance stays with
 | Input | Ref | SHA |
 |---|---|---|
 | DSP (PR 23) | `feature/m3a-analog-models` | `34c1397` |
-| UI (PR 22, draft) | `origin/claude/happy-hamilton-sjg1nb` | `40cdcfe` |
+| UI (PR 22, draft) | `origin/claude/happy-hamilton-sjg1nb` | `40cdcfe`, then its head `1e86645` merged in (round 2) |
 | Common base | `main` | `478c7fa` |
 | DSP round 2 (C7 to C10), merged in afterwards | `feature/m3a-analog-models` | `c50cf7a` (merge `1254f87`) |
 
@@ -76,10 +76,9 @@ existing GR meter (the requested reduction, as for Precision; the UI has no appl
 and none was added). The Sidechain view draws a model band from the main input; a stored External is
 labelled "(FET: main input)" / "(Opto: main input)".
 
-Outlined analyzer tabs, keyboard focus: not done in PR 22 (the record lists the outlined style, not
-its focus ring). The ring was drawn in the background colour over the lit tab's cyan edge and in cyan
-on an unlit tab, i.e. like the selection. Now an inset ivory ring on outlined tabs only; filled
-switches draw exactly as before (`TlLookAndFeel::segmentFocusRing`, tested).
+Outlined analyzer tabs, keyboard focus: PR 22's own fix (1e86645, a pale ring at the cell edge
+outside the cyan selection outline, `TlLookAndFeel::drawSegmentCellBackground`, tested in
+`EditorTests.cpp`) replaced this branch's earlier version of the same fix when 1e86645 was merged.
 
 ## 5. Tests
 
@@ -89,7 +88,7 @@ user preset save/recall (temporary directory); undo/redo of model changes; ignor
 with reasons and values unchanged after FET → Opto → Precision; eight bands with mixed models;
 panels fit (no overlap, inside the inspector, cells ≥ 24 px) at minimum, default and maximum size at
 window scales 100 / 75 / 150 %; editor-open render bit-identical with FET + Opto + Precision bands;
-model static curve and routing; focus ring.
+model static curve and routing (the focus-ring case was dropped for PR 22's own test).
 
 | Gate (Linux x64, GCC, Release, `/home/claude/build-int`) | Result |
 |---|---|

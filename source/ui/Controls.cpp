@@ -200,32 +200,8 @@ void TlLookAndFeel::drawButtonBackground (juce::Graphics& g, juce::Button& b, co
 
     if (isSegmentCell (b))
     {
-        // The container (Segment) is recessed; the chosen cell is a soft ice pill inside it.
-        const auto pill = r.reduced (2.0f);
-        if (on && (bool) b.getProperties().getWithDefault (style::outlined, false))
-        {
-            // Outlined variant: a dark teal tint with a cyan edge.
-            g.setColour (theme::accent.withAlpha (b.isEnabled() ? 0.10f : 0.05f));
-            g.fillRoundedRectangle (pill, theme::radiusControl - 2.0f);
-            g.setColour (b.isEnabled() ? theme::accent.withAlpha (0.85f) : theme::accent.withAlpha (0.35f));
-            g.drawRoundedRectangle (pill.reduced (0.5f), theme::radiusControl - 2.0f, 1.2f);
-        }
-        else if (on)
-        {
-            g.setColour (b.isEnabled() ? theme::accent : theme::accent.withAlpha (0.4f));
-            g.fillRoundedRectangle (pill, theme::radiusControl - 2.0f);
-        }
-        else if (highlighted && b.isEnabled())
-        {
-            g.setColour (theme::highlight);
-            g.fillRoundedRectangle (pill, theme::radiusControl - 2.0f);
-        }
-        if (b.hasKeyboardFocus (false))
-        {
-            const auto ring = segmentFocusRing (on, (bool) b.getProperties().getWithDefault (style::outlined, false));
-            g.setColour (ring.colour);
-            g.drawRoundedRectangle (pill.reduced (ring.inset), juce::jmax (1.0f, theme::radiusControl - 2.0f - ring.inset + 0.5f), 1.0f);
-        }
+        drawSegmentCellBackground (g, r, { on, b.isEnabled(), highlighted, b.hasKeyboardFocus (false),
+                                           (bool) b.getProperties().getWithDefault (style::outlined, false) });
         return;
     }
 
@@ -264,10 +240,45 @@ void TlLookAndFeel::drawButtonBackground (juce::Graphics& g, juce::Button& b, co
     }
 }
 
-TlLookAndFeel::FocusRing TlLookAndFeel::segmentFocusRing (bool lit, bool outlined) noexcept
+void TlLookAndFeel::drawSegmentCellBackground (juce::Graphics& g, juce::Rectangle<float> r, SegmentCellState s)
 {
-    if (outlined) return { theme::textHi.withAlpha (0.9f), 2.5f };
-    return { lit ? theme::background : theme::accent, 0.5f };
+    // The container (Segment) is recessed; the chosen cell is a soft ice pill inside it.
+    const auto pill = r.reduced (2.0f);
+    const float rad = theme::radiusControl - 2.0f;
+    if (s.on && s.outlined)
+    {
+        // Outlined variant: a dark teal tint with a cyan edge.
+        g.setColour (theme::accent.withAlpha (s.enabled ? 0.10f : 0.05f));
+        g.fillRoundedRectangle (pill, rad);
+        g.setColour (s.enabled ? theme::accent.withAlpha (0.85f) : theme::accent.withAlpha (0.35f));
+        g.drawRoundedRectangle (pill.reduced (0.5f), rad, 1.2f);
+    }
+    else if (s.on)
+    {
+        g.setColour (s.enabled ? theme::accent : theme::accent.withAlpha (0.4f));
+        g.fillRoundedRectangle (pill, rad);
+    }
+    else if (s.highlighted && s.enabled)
+    {
+        g.setColour (theme::highlight);
+        g.fillRoundedRectangle (pill, rad);
+    }
+
+    if (! s.focused)
+        return;
+
+    if (s.outlined)
+    {
+        // Outlined cells keep their cyan edge; focus is a separate pale ring at the cell's own edge,
+        // a dark gap outside the pill, so selection and focus read as two different marks.
+        g.setColour (theme::textHi);
+        g.drawRoundedRectangle (r.reduced (0.5f), rad + 1.5f, 1.0f);
+    }
+    else
+    {
+        g.setColour (s.on ? theme::background : theme::accent);
+        g.drawRoundedRectangle (pill.reduced (0.5f), rad, 1.0f);
+    }
 }
 
 void TlLookAndFeel::drawButtonText (juce::Graphics& g, juce::TextButton& b, bool highlighted, bool)

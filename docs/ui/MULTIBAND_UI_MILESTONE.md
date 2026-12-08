@@ -247,7 +247,7 @@ Real component snapshots, Linux, software renderer, 1360 x 896 at 2x, `TL_SCREEN
 |---|---|---|
 | `analyzer_compare_reference_vs_compiled.png` | reference 01; music fixture; tone fixture | analyzer crops at the same width (labelled) |
 | `music_default.png` | broadband/music fixture | default state, no call-out |
-| `music_hover_visible.png`, `music_hover_readout.txt` | same | after 1000 ms dwell: one read-out (51.70 Hz, kick/bass region; the pointer stepped from 40 Hz until the first qualifying peak) |
+| `music_hover_visible.png`, `music_hover_readout.txt` | same | after 1000 ms dwell: one read-out, kick/bass region; the pointer stepped from 40 Hz until the first qualifying peak. Historical value at V1b (`9955ceb`, 30 chunks = 1.28 s rendered): 51.70 Hz. Current value since F1 (`40cdcfe`): 52.51 Hz, after 34 chunks = 69632 samples = 1.451 s (F1 renders 4 more chunks after the resized captures); see §9 |
 | `hover_compare_reference_vs_compiled.png` | reference 02; music fixture | call-out style only |
 | `tone_hover_999ms_spectrum_only.png`, `tone_hover_1000ms_spectrum_only.png`, `tone_hover_readout.txt` | three-tone fixture | 999 ms hidden, 1000 ms visible, read-out 235.03 Hz for the 235 Hz tone |
 | `approved_default.png`, `approved_hover_visible.png`, views, `editor_8_bands_min_size.png`, `approved_scale_125_hidpi.png` | three-tone fixture | refreshed with the corrected analyzer |
@@ -255,7 +255,8 @@ Real component snapshots, Linux, software renderer, 1360 x 896 at 2x, `TL_SCREEN
 Broadband/music fixture (defined in `tests/EditorTests.cpp`, "Editor screenshots"): synthetic and
 deterministic (the project owns no recording): pink noise (Kellet filter, `juce::Random` seed 1234)
 + kick every 500 ms (110 -> 48 Hz) + A1 bass saw (24 harmonics) + A3/C#4/E4 pad + hats every 125 ms,
-48 kHz, mono duplicated to stereo, 1.28 s through the real processor in 2048-sample chunks; four bands
+48 kHz, mono duplicated to stereo, through the real processor in 2048-sample chunks (1.28 s before
+`music_default`; 1.451 s before the hover read-out since F1, see §9); four bands
 (20-120, 120-400, 400-1800, 2000-6000 Hz) at -30 dB threshold, other parameters default; band 2
 selected; captured after the last editor refresh (input and output analyzer taps).
 
@@ -339,10 +340,48 @@ load or frame rate.
 
 | Where | What ran | Result |
 |---|---|---|
-| Local, Linux x64 (this container, GCC Release) | VST3 + CLAP + `tl_tests` build; `ctest` 286; `[ui],[undo]` 71 cases; `[spectrum]` 26 cases; `[.screenshot]` | PASS (§8 head) |
-| GitHub Actions run 47958086588, for head `a79e97d` | tested the generated merge commit `3b357dc` (`a79e97d` merged into `main` `478c7fa`), not the branch head itself. Jobs `linux-x64`, `linux-x64-asan-ubsan` (ubuntu-24.04), `macos-arm64` (macos-15), `windows-x64` (windows-2022): configure, build all targets, `ctest`, pluginval VST3 strictness 10, clap-validator, auval (macOS) | all four jobs success |
-| CI for this pass's head | run on push (see the PR checks) | reported in the PR when finished |
+| Local, Linux x64 (this container, GCC Release) | VST3 + CLAP + `tl_tests` build; `ctest` 286; `[ui],[undo]` 71 cases; `[spectrum]` 26 cases; `[.screenshot]` | PASS at `40cdcfe` |
+| GitHub Actions run 47958086588, for head `a79e97d` | tested the generated merge commit `3b357dc` (`a79e97d` merged into `main` `478c7fa`), not the branch head itself | all four jobs success (job breakdown below) |
+| CI for head `40cdcfe` | run 47982061532, generated merge commit `9a62330` (`40cdcfe` merged into `478c7fa`) | all four jobs success (see §9) |
+
+CI jobs (`.github/workflows/ci.yml`), two kinds:
+
+- **Platform build/validator jobs** (`build` matrix): `linux-x64` (ubuntu-24.04), `macos-arm64`
+  (macos-15), `windows-x64` (windows-2022). Each: configure, build all targets, `ctest`, pluginval VST3
+  strictness 10, clap-validator CLAP, auval AU (macOS only); beta packaging steps on macOS/Windows.
+- **Sanitizer test job** (`sanitizers`): `linux-x64-asan-ubsan` (ubuntu-24.04): configure, build the
+  tests, run them under ASan + UBSan. It builds no plugin bundles and runs no plugin validators.
 | Cubase / any DAW | — | NOT RUN, pending |
 | Owner visual acceptance | — | pending |
 
 CI evidence is validator-tool evidence (the workflow says so itself), not DAW compatibility.
+
+## 9. Focus correction (F2) and evidence-record corrections
+
+Base `40cdcfe`. Independent review of `a79e97d..40cdcfe` accepted the layout changes and the three
+tests and found one styling issue. Implemented directly by the orchestrator (no delegation); file
+ownership: `source/ui/Controls.{h,cpp}`, `tests/EditorTests.cpp`, `docs/ui/`. Resource use: not
+observable (unknown); no enforceable token cap exists in this environment.
+
+| Item | Change | Check |
+|---|---|---|
+| Focus on outlined analyzer tabs | The segment-cell background moved unchanged into `TlLookAndFeel::drawSegmentCellBackground` (called by `drawButtonBackground` with `hasKeyboardFocus (false)`). Before: a focused, selected outlined tab drew a dark 1.0 px stroke over its cyan 1.2 px outline. Now an outlined cell keeps its outline and shows focus as a separate pale (`theme::textHi`) 1.0 px ring at the cell's own edge, outside the pill with a dark gap. Unselected outlined tabs get the same ring. Filled switches keep the old treatment (dark stroke on the lit pill, accent stroke on an unlit one). | New test "Analyzer tabs: keyboard focus adds its own ring and keeps the selected cyan outline" (`[ui][editor][focus]`): the real view tabs are outlined and focusable, oversampling is not; the selected outline pixels are identical with and without focus; the ring is pale and separated by a darker gap; filled switches are unchanged. Five checks fail with the old focus drawing. |
+| Focus captures | New hidden case "Analyzer tab focus screenshots" (`[.focus-screenshot]`): the compiled editor on an Xvfb desktop, real `grabKeyboardFocus`, asserting `hasKeyboardFocus` | `analyzer_tab_selected_unfocused.png`, `analyzer_tab_selected_focused.png`, `analyzer_tab_unselected_focused.png`, `analyzer_tab_focus_compare.png` (4x crops). Xvfb on Linux, not a DAW window. |
+| Music hover record | The screenshot case now counts the samples it renders and writes them into `music_hover_readout.txt` | 52.51 Hz after 69632 samples (1.451 s). The 51.70 Hz / 1.28 s values in §7 are pinned to `9955ceb`. |
+| CI wording | §8 separates the three platform build/validator jobs from the sanitizer test job | — |
+
+The committed editor PNGs were not regenerated: this change draws nothing differently without focus,
+and a re-run differs only in the needle meter's time-dependent ballistics.
+
+### Validation record (F2)
+
+| Where | What ran | Result |
+|---|---|---|
+| Local, Linux x64 (this container, GCC Release) | VST3 + CLAP + `tl_tests` build (no warnings); `ctest` 287; `[ui],[undo]` 72 cases; `[spectrum]` 26 cases; `[focus]`; `[.screenshot]` 142 assertions; `[.focus-screenshot]` under `xvfb-run` | PASS |
+| CI for `40cdcfe` (previous head) | run 47982061532, generated merge commit `9a62330` (`40cdcfe` merged into `main` `478c7fa`) | success: platform jobs `linux-x64`, `macos-arm64`, `windows-x64` (build, ctest, pluginval, clap-validator, auval on macOS) and sanitizer job `linux-x64-asan-ubsan` (tests under ASan + UBSan) |
+| CI for the F2 head | runs on push; tests a new generated merge commit | recorded in the PR description when finished |
+| Cubase / any DAW | — | NOT RUN, pending |
+| Owner visual acceptance | — | pending |
+
+Review: independent review of `a79e97d..40cdcfe` as reported by the owner; this F2 change has had no
+review yet (same model family self-check only, no Codex review).

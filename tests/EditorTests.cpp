@@ -2208,6 +2208,7 @@ TEST_CASE ("Editor screenshots", "[.screenshot]")
         test::OfflineRenderer renderer (r.proc);
         REQUIRE (renderer.prepare (48000.0, 512, {}));
         r.editor->setSize (1360, 896);
+        int samplesRendered = 0;   // reported with the read-out, so the record states the real duration
         for (int i = 0; i < 30; ++i)
         {
             juce::AudioBuffer<float> b (2, 2048);
@@ -2218,6 +2219,7 @@ TEST_CASE ("Editor screenshots", "[.screenshot]")
                 b.setSample (1, k, x);
             }
             renderer.render (b, nullptr, { 512 });
+            samplesRendered += b.getNumSamples();
             r.editor->refreshFromProcessor();
         }
         r.editor->selectSlot (2);
@@ -2237,6 +2239,7 @@ TEST_CASE ("Editor screenshots", "[.screenshot]")
             juce::AudioBuffer<float> b (2, 2048);
             for (int k = 0; k < 2048; ++k) { const float x = music.next(); b.setSample (0, k, x); b.setSample (1, k, x); }
             renderer.render (b, nullptr, { 512 });
+            samplesRendered += b.getNumSamples();
             r.editor->refreshFromProcessor();
         }
 
@@ -2264,7 +2267,10 @@ TEST_CASE ("Editor screenshots", "[.screenshot]")
             save (*r.editor, "music_hover_visible");
             save (v, "music_hover_visible_spectrum_only");
             juce::File (dir).getChildFile ("music_hover_readout.txt")
-                .replaceWithText ("Broadband/music fixture (see EditorTests.cpp), 48 kHz, 1.28 s, 4 bands at -30 dB.\n"
+                .replaceWithText ("Broadband/music fixture (see EditorTests.cpp), 48 kHz, 4 bands at -30 dB.\n"
+                                  "Rendered before the hover: " + juce::String (samplesRendered) + " samples ("
+                                  + juce::String (samplesRendered / 48000.0, 3) + " s; 1.28 s for music_default, "
+                                  "then 4 more 2048-sample chunks after the resized captures).\n"
                                   "Read-out " + juce::String (v.getPeakCalloutHz(), 2) + " Hz, call-out bounds "
                                   + v.getPeakCalloutBounds().toString() + "\n");
         }
@@ -2428,6 +2434,110 @@ TEST_CASE ("Inspector: Stereo Mode and Direction captions stay apart at every si
             CHECK (caption->getRight() <= combo->getWidth());
         }
     }
+}
+
+TEST_CASE ("Analyzer tabs: keyboard focus adds its own ring and keeps the selected cyan outline", "[ui][editor][focus]")
+{
+    // Wiring: the analyzer's view tabs are the outlined variant and take focus; other switches are not.
+    {
+        Rig r;
+        REQUIRE (r.editor != nullptr);
+        auto* spectrumTab = dynamic_cast<juce::TextButton*> (findById (*r.editor, "action_viewSpectrum"));
+        REQUIRE (spectrumTab != nullptr);
+        CHECK ((bool) spectrumTab->getProperties().getWithDefault (ui::style::outlined, false));
+        CHECK (spectrumTab->getWantsKeyboardFocus());
+        CHECK (spectrumTab->getToggleState());
+        auto& os = control<ui::Segment> (*r.editor, schema::global::oversampling);
+        CHECK_FALSE (os.hasOutlinedSelection());
+        CHECK_FALSE ((bool) os.getCell (0)->getProperties().getWithDefault (ui::style::outlined, false));
+    }
+
+    // Drawing: hasKeyboardFocus needs a desktop window, so the focused state goes through the same
+    // production routine drawButtonBackground calls, with focus set explicitly.
+    const auto cell = juce::Rectangle<float> (2.0f, 1.0f, 80.0f, 24.0f);
+    const auto render = [&] (bool on, bool focused, bool outlined)
+    {
+        juce::Image img (juce::Image::ARGB, 84, 26, true);
+        juce::Graphics g (img);
+        g.fillAll (ui::theme::analyzerSurface);
+        ui::TlLookAndFeel::drawSegmentCellBackground (g, cell, { on, true, false, focused, outlined });
+        return img;
+    };
+    const int x = 42;
+    const int focusRow = 1;    // the cell's own edge: cell.reduced (0.5), 1 px
+    const int pillRow = 3;     // the pill edge: cell.reduced (2.5), where the selected outline sits
+    const auto bright = [] (juce::Colour c) { return c.getBrightness(); };
+
+    const auto selected = render (true, false, true);
+    const auto selectedFocused = render (true, true, true);
+    // The selected cyan outline is identical with and without focus.
+    CHECK (selectedFocused.getPixelAt (x, pillRow) == selected.getPixelAt (x, pillRow));
+    const auto edge = selected.getPixelAt (x, pillRow);
+    CHECK (edge.getFloatBlue() > edge.getFloatRed() + 0.15f);   // cyan, not the pale focus colour
+    // Focus adds a separate pale ring outside it, with a darker gap between the two.
+    const auto ring = selectedFocused.getPixelAt (x, focusRow);
+    INFO ("ring " << ring.toDisplayString (true) << ", edge " << edge.toDisplayString (true));
+    CHECK (bright (ring) > bright (selected.getPixelAt (x, focusRow)) + 0.5f);
+    CHECK (ring.getFloatRed() > 0.8f);                           // pale, not cyan
+    CHECK (bright (selectedFocused.getPixelAt (x, 2)) < bright (ring) - 0.3f);
+
+    // An unselected analyzer tab with focus shows the same ring.
+    CHECK (bright (render (false, true, true).getPixelAt (x, focusRow)) > bright (render (false, false, true).getPixelAt (x, focusRow)) + 0.5f);
+
+    // Ordinary filled switches keep their focus treatment: a dark stroke on the lit pill, nothing outside.
+    const auto filled = render (true, false, false);
+    const auto filledFocused = render (true, true, false);
+    CHECK (bright (filledFocused.getPixelAt (x, pillRow)) < bright (filled.getPixelAt (x, pillRow)) - 0.3f);
+    CHECK (filledFocused.getPixelAt (x, focusRow) == filled.getPixelAt (x, focusRow));
+}
+
+// Real keyboard focus needs a desktop window, so this capture runs only on request, under a display:
+//   TL_SCREENSHOT_DIR=/some/dir xvfb-run -a tl_tests "[.focus-screenshot]"
+TEST_CASE ("Analyzer tab focus screenshots", "[.focus-screenshot]")
+{
+    const auto dir = juce::SystemStats::getEnvironmentVariable ("TL_SCREENSHOT_DIR", {});
+    if (dir.isEmpty()) SKIP ("TL_SCREENSHOT_DIR is not set");
+
+    Rig r;
+    REQUIRE (r.editor != nullptr);
+    r.editor->setSize (ui::PluginEditor::defaultWidth, ui::PluginEditor::defaultHeight);
+    r.editor->addToDesktop (0);
+    r.editor->setVisible (true);
+    auto* tab = dynamic_cast<juce::TextButton*> (findById (*r.editor, "action_viewSpectrum"));
+    REQUIRE (tab != nullptr);
+    REQUIRE (tab->getToggleState());
+
+    auto& tabs = r.editor->getViewTabs();
+    const auto area = r.editor->getLocalArea (&tabs, tabs.getLocalBounds()).expanded (10, 6);
+    const auto save = [&] (const juce::String& name)
+    {
+        r.editor->repaint();
+        const auto image = r.editor->createComponentSnapshot (area, false, 4.0f);
+        juce::File file (juce::File (dir).getChildFile (name + ".png"));
+        file.deleteFile();
+        juce::FileOutputStream out (file);
+        REQUIRE (out.openedOk());
+        REQUIRE (juce::PNGImageFormat().writeImageToStream (image, out));
+    };
+
+    juce::Component::unfocusAllComponents();
+    REQUIRE_FALSE (tab->hasKeyboardFocus (false));
+    save ("analyzer_tab_selected_unfocused");
+
+    tab->grabKeyboardFocus();
+    REQUIRE (tab->hasKeyboardFocus (false));
+    save ("analyzer_tab_selected_focused");
+
+    // An unselected analyzer tab with focus, beside the selected one.
+    auto* dynTab = dynamic_cast<juce::TextButton*> (findById (*r.editor, "action_viewDynamics"));
+    REQUIRE (dynTab != nullptr);
+    dynTab->grabKeyboardFocus();
+    REQUIRE (dynTab->hasKeyboardFocus (false));
+    REQUIRE (tab->getToggleState());
+    save ("analyzer_tab_unselected_focused");
+
+    juce::Component::unfocusAllComponents();
+    r.editor->removeFromDesktop();
 }
 
 // M3-A integration evidence: the real editor with real model bindings, on the broadband/music
