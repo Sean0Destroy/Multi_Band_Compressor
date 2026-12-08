@@ -1,8 +1,12 @@
 # M3-A review packet (for the owner-run Codex review)
 
-Independent review status: PENDING. This packet was prepared by Claude (Opus 5.5). The only review
-so far is same-family (a second Claude Opus 5.5 session; EVIDENCE.md, "Same-family review") and
-does not count as independent approval.
+Independent review status. One independent review has been done: by Sean, in ChatGPT, on candidate
+8d3eab3 (8 Dec). It was not a Codex CLI review. It found the Range defects (R1, R2), the Direction
+Up switch step (D1), the parameter-order change (C1), the band attack method (test 6) and the CPU
+status, and the installer's reliance on bash word splitting under zsh; the corrections are on this
+branch (EVIDENCE.md, "Review corrections"; SPEC.md §9). The owner-run Codex review is still
+PENDING and is what this packet is for. This packet was prepared by Claude (Opus 5.5); the earlier
+same-family review (a second Claude Opus 5.5 session) does not count as independent approval.
 
 ## What to review
 
@@ -11,10 +15,12 @@ does not count as independent approval.
 | Repository | Sean0Destroy/Multi_Band_Compressor |
 | Base | `main` 478c7fa4178600b5acb1cd1883bf2e6b66dbdb1a |
 | Branch | `feature/m3a-analog-models` |
-| Code candidate | 619daac (last commit that changes code or tests) |
-| Head | the branch tip; the commits after 619daac change only `docs/` |
-| Diff | `git diff 478c7fa...feature/m3a-analog-models` (29 code/test files, about +3500 / −300, plus docs) |
-| Contract | `docs/dsp/m3-analog/SPEC.md` (frozen method in §8) |
+| Reviewed by ChatGPT | 8d3eab3 |
+| Code candidate | 574472d (last commit that changes code, tests or the bench) |
+| Head | the branch tip; the commits after 574472d change only `docs/` |
+| Corrections only | `git diff 8d3eab3..feature/m3a-analog-models` |
+| Diff | `git diff 478c7fa...feature/m3a-analog-models` (code, tests, bench, docs, review scripts) |
+| Contract | `docs/dsp/m3-analog/SPEC.md` (frozen method in §8; corrections in §9) |
 | Results | `docs/dsp/m3-analog/EVIDENCE.md` |
 
 Commits, oldest first: 45a3983 cores and engine integration, legacy fingerprint test, SPEC;
@@ -22,7 +28,11 @@ Commits, oldest first: 45a3983 cores and engine integration, legacy fingerprint 
 tests and negative controls; b82adab band and plugin tests plus a test-only applied-gain trace;
 c1cf426 cheaper cores, bench scenarios, kit renderer; 3c924e4 kit sources at −12 dBFS; a7b4d8d
 presets, deterministic start, bypass, 44.1/96 kHz; d21d875 same-family review fixes; a51f443
-docs and agent pointers; 619daac drive delay lines on the heap (Windows CI stack overflow).
+docs and agent pointers; 619daac drive delay lines on the heap (Windows CI stack overflow);
+8d3eab3 docs (the candidate the ChatGPT review read). Corrections: ad9cdc6 effective Range ramp
+(R1, R2) and Direction carry (D1); 4b5c293 released parameter order kept, v3 rows appended (C1);
+63f9010 SPEC §9.3–9.4 written before the attack tests ran; a0e5822 attack tests and their two
+test hooks; 574472d paired CPU bench mode; ac6e757 install and rollback scripts for review.
 
 Where to look first:
 
@@ -33,8 +43,12 @@ Where to look first:
    per-band branch that leaves the Precision loop untouched.
 3. `source/dsp/BandEngineBase.cpp`: model colour before Character, drive delay lines under
    lookahead, the `setAppliedGainTrace` test hook (null in the plugin).
-4. `source/ParameterSchema.cpp`: six v3 rows per band, versionHint 3.
+4. `source/ParameterSchema.cpp`: the released 248 rows first, then six v3 rows per band (versionHint 3).
 5. `tests/LegacyRenderTests.cpp`, `tests/AnalogModelTests.cpp`, `tests/BandModelTests.cpp`.
+6. Corrections: `analog::RangeFollower` and its use in both cores (`AnalogModels.h`); the carry in
+   `DynamicsCore::switchModel` and both gain loops; `tests/M3aCorrectionTests.cpp`,
+   `tests/M3aCorrectionPluginTests.cpp`, `tests/golden/parameter_ids_v2_released.txt`;
+   `docs/dsp/m3-analog/scripts/install-m3a-candidate.sh` and `rollback-m3a-candidate.sh`.
 
 ## Reproduce
 
@@ -43,10 +57,12 @@ git clone https://github.com/Sean0Destroy/Multi_Band_Compressor.git && cd Multi_
 git checkout feature/m3a-analog-models && git submodule update --init --recursive
 cmake -S . -B build -G Ninja -DCMAKE_BUILD_TYPE=Release
 cmake --build build -j
-ctest --test-dir build -j4                                       # expect 275/275
+ctest --test-dir build -j4                                       # expect 284/284
 ./build/tests/tl_tests "[m3a][core],[m3a][negative]"             # layer 1 and negative controls
 ./build/tests/tl_tests "[m3a]~[core]~[negative]"                 # layers 2 and 3
-./build/bench/tl_bench 4                                         # CPU, compare with Precision in the same run
+./build/tests/tl_tests "[correction]"                            # review corrections, incl. the 9.4 attack tests
+./build/bench/tl_bench 4                                         # CPU, all scenarios
+taskset -c 2 ./build/bench/tl_bench 2 paired 16                  # CPU, Precision and models in rotated rounds (Linux; drop taskset on macOS)
 ```
 
 Legacy exactness against main: on a checkout of 478c7fa with `tests/LegacyRenderTests.cpp` copied
@@ -60,23 +76,28 @@ platform specific; compare on one machine.
    six fixed sessions are bit-identical to 478c7fa, and Precision output is bit-identical with the
    new parameters at their extremes. Check: does any Precision path read a v3 parameter, or run
    model code (colour, drive delay) when no band selects a model?
-2. **Parameter order.** The v3 rows sit inside each band's block, as the v2 rows (Width,
-   Direction) already did, so host parameter indices after each band's v2 rows shift. IDs, ranges,
-   defaults and VST3 hashed IDs of every existing row are unchanged (golden manifest: 0 existing
-   rows changed, 48 added). Check: any host or format path that stores parameters by index.
+2. **Parameter order.** Corrected: the released 248 parameters keep their indices (main's golden
+   manifest is checked verbatim as a prefix) and the 48 v3 rows are appended at 248–295. Check:
+   anything else in a host or format path that depends on order (AU parameter IDs, CLAP ids,
+   preset or automation lanes saved by index).
 3. **Real-time safety.** No allocation in the audio thread (counter-checked while switching and
    automating). Check: the switch path, the drive delay lines, denormal handling in the at-rest
    paths.
-4. **Opto CPU with colour** is at or over the 2x budget on this VM (EVIDENCE.md, CPU). Check: any
-   cheaper equivalent of the per-sample log/exp in OptoCore.
-5. **Test 6 band-level attack is INVALID as specified** (1 kHz carrier masks sub-ms attack).
-   Check: whether the core-level test 2 plus the band release test is enough, or a SPEC change is
-   needed.
-6. **Switch from Precision with Direction Up** jumps (8.3 dB measured): a cut-only model cannot
-   continue an upward gain. Documented, not fixed.
-7. **Tunables** (SPEC "tunable" numbers: Opto time constants and memory, FET sustain, colour
+4. **Opto CPU with colour** stays FAIL on record: medians 1.96–1.97x of Precision in the same
+   round, single rounds up to 2.37x, on a noisy VM (EVIDENCE.md, CPU). Check: any cheaper
+   bit-identical form of the colour antiderivative (exp + log per sample) or of OptoCore's logs.
+5. **Test 6 band-level attack** stays INVALID as first specified; the replacement method (SPEC §9.4)
+   passes, with (b) at its lower bound (3.0) in one phase. Check: is the level hook a fair
+   reference, and are the two negative controls strong enough?
+6. **Switch from Precision with Direction Up**: corrected by a carried gain that fades over 20 ms
+   outside the cut-only cores (SPEC §9.2). Check: the carry's interaction with Blend's re-seed
+   (0.18 dB applied step) and with an external-gains override (carry cleared).
+7. **Range changes** (R1, R2): the effective Range ramps down over 20 ms and rises at once; the
+   Opto slow charge and memory are not capped by Range, so they recover while Range is 0. Check:
+   any path where a reset or prepare should, or should not, snap the effective Range.
+8. **Tunables** (SPEC "tunable" numbers: Opto time constants and memory, FET sustain, colour
    curve) are first guesses for listening, not measurements of hardware.
-8. **Platforms.** All measurements are Linux x86_64 GCC 13. macOS arm64, Windows x64, sanitizers
+9. **Platforms.** All measurements are Linux x86_64 GCC 13. macOS arm64, Windows x64, sanitizers
    and validators come only from CI (below).
 
 ## CI
@@ -90,7 +111,7 @@ commit. A push alone is not proof that the workflow ran.
    implicitly per sample) correct and stable for every ratio and attack, including at 44.1 and
    192 kHz?
 2. Does `switchModel` keep gain continuous in every direction between Precision, FET and Opto,
-   apart from the documented Direction Up case?
+   including Direction Up with the carry, at every makeup, mix and overlap mode?
 3. Is there any path where a v3 parameter or model state changes Precision output, latency or
    reported tail?
 4. Is the ADAA antiderivative right (including its fallback near zero input difference), and is
@@ -98,11 +119,12 @@ commit. A push alone is not proof that the workflow ran.
 5. Are the negative controls strong enough: would a wrong detector tap, a memoryless Opto or a
    coarse FET envelope really fail the tests, and would a muted output fail?
 6. State migration: older states, presets without model fields, unknown future fields, undo.
+7. The install and rollback scripts: anything that could leave a half-installed plugin, touch the
+   wrong bundle, or report success after a failed step on a real Mac?
 
 ## Questions for Sean
 
-1. CPU: accept Opto with colour at about 1.7x–2.3x of Precision on this VM, measure on the Mac
-   Studio, or ask for a cheaper Opto?
-2. Test 6: accept the core-level attack test plus band-level release, or change the band method
-   (for example a higher carrier or an envelope step)?
-3. Listening and merge remain yours (HANDOFF.md).
+1. CPU: Opto with colour sits at the 2x line here (FAIL on record). After `tl_bench 2 paired 16`
+   on the Mac Studio, keep the budget as is and the FAIL if it stays over, or choose a cheaper
+   colour (it would change the sound and needs a listen)?
+2. Listening and merge remain yours (HANDOFF.md).

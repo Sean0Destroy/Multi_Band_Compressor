@@ -85,3 +85,46 @@ Human listening: none yet for any note. Commercial reuse: all code here is origi
   (8 MB) passed. Large fixed buffers belong in a heap block made with the object; running the
   suite under `ulimit -s 1024` on Linux reproduces the Windows limit cheaply.
 - Evidence: experimentally verified (CI run on PR 23; fix 619daac).
+
+## N11. A cap on a gain computer needs its own lifecycle
+
+- What: a Range (maximum reduction) applied only as a clamp on the output hides state that keeps
+  its old value behind the cap. Lowering it must move the applied gain along a short ramp (here
+  20 ms, linear in dB), not in one sample; raising it moves no gain and can act at once. Slow
+  internal states that model history (an optical cell's charge, an exposure memory) should keep
+  evolving under the cap, or they return stale when it opens (16 dB measured after 120 s of
+  silence). Exits that skip work "at rest" must test the hidden states, not the capped output.
+- Evidence: experimentally verified (`tests/M3aCorrectionTests.cpp`, `M3aCorrectionPluginTests.cpp`).
+
+## N12. Switching from an upward expander to a cut-only computer: carry the difference
+
+- What: a cut-only target cannot continue an upward gain. Carry the old gain minus the new gain
+  as a separate factor that fades linearly in dB over a fixed time, applied to the wet gain before
+  makeup, mix and overlap; clear it on reset and when gains are imposed externally. Measure the
+  switch in the gain domain against a control that differs only by the switch, so the
+  destination's own attack and the tone's ripple cancel.
+- Evidence: experimentally verified (24 cases, 3 rates, 4 block sizes; step at the switch 2.5e-7 dB).
+
+## N13. Released parameter order is a host contract
+
+- What: hosts and formats may store automation and state by index. New parameters go after the
+  released ones, never inside a released block, and a verbatim copy of the released manifest is
+  checked as a prefix so a later edit cannot silently reorder it.
+- Evidence: experimentally verified (golden prefix test); indirect evidence for host behaviour.
+
+## N14. Band-level timing: separate the detector from the loop
+
+- What: a carrier with a period near the time being measured masks it. Record the level the core
+  actually receives and compare the band's applied gain with a standalone core ticked on that
+  level (integration fidelity, to 0.001 dB), then measure loop timing on a carrier whose period is
+  well below the times of interest, with negative controls that must fail. Write the method and
+  its tolerances before running it.
+- Evidence: experimentally verified (SPEC §9.4; 8 kHz carrier in a 2–16 kHz band).
+
+## N15. Install scripts for musicians' Macs
+
+- What: select bash explicitly (zsh does not split unquoted words), validate every built bundle
+  in a staging copy before touching installed ones, back up and verify the backup file by file,
+  swap with a copy beside the target, check every codesign and auval exit code, restore
+  automatically on failure, and print success only at the end.
+- Evidence: dry run on Linux with stand-in tools; not yet run on a Mac.

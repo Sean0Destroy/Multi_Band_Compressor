@@ -16,6 +16,64 @@ or FAIL here, not rewritten.
 Status words: PASS, FAIL, INVALID (the method cannot measure what the criterion asks), INCOMPLETE,
 NOT RUN.
 
+The section "Review corrections" below covers the round after the independent review of 8 Dec
+(candidate 8d3eab3). Its code candidate is 574472d; the results further down were recorded at
+619daac and are kept as they were, with a pointer where the corrections changed a status.
+
+## Review corrections (8 Dec)
+
+Independent review: done by Sean in ChatGPT on candidate 8d3eab3 (`Tone_Legion_M3A_Independent_Review.md`),
+with a corrections brief (`Tone_Legion_M3A_Corrections_For_Claude.md`). It was not a Codex CLI
+review; the owner-run Codex review is still PENDING (packet in REVIEW.md). The method for each
+fix is SPEC.md §9, written before the fix was run. Every regression below was run on the reviewed
+code first (`evidence/corrections_old_8d3eab3.txt`: 78 of 390 assertions failed, and 261 of 891 in
+the enumeration test) and on the corrected code (`evidence/corrections_new.txt`: all 1571
+assertions in 9 test cases pass). Values at 48 kHz unless noted; 44.1 and 96 kHz run the same
+checks.
+
+| Finding | Test | Reviewed 8d3eab3 | Corrected 574472d | Status |
+|---|---|---|---|---|
+| R1 Opto: Range 0, 120 s silence, Range 24, then a −20 dB sample | core, 3 rates | 15.9965 dB (a fresh core gives 0.0415) | 0.0415 dB, equal to fresh; slow charge left 1.7e-7 | PASS |
+| R1 history kept (negative control) | core, 50 ms Range dip | n/a | 98.2 % of the slow charge kept, returning sample 9.75 dB | PASS |
+| R1 through the band | band, 3 rates | first 10 ms after the silence 13.90 dB (band with only silence 3.14) | 3.14 dB, equal | PASS |
+| R2 FET: Range 24 → 0 under reduction | core, 3 rates | 17.64 dB at 21 ms, 3.45 dB after 1 s | 0 dB at 21 ms; largest per-sample change 0.025 dB (the 20 ms ramp's slope) | PASS |
+| R2 through the band | band, 3 rates | 17.45 dB at 21 ms, 6.11 dB after 0.5 s | 0 dB at 21 ms; largest step 0.0254 dB (slope 0.025 + ripple) | PASS |
+| R2 Opto: Range 24 → 0 | core | 16 dB in one sample | 0.025 dB per sample | PASS |
+| D1 Direction Up: Precision Up ↔ FET / Opto, both directions, makeup 0 / 6 dB, mix 100 / 50 %, Stack / Blend, 3 rates, blocks 1/37/128/512 (24 cases) | band | Precision Up → FET: 8.81 dB step in the requested gain (8.32 dB of it the switch) | switch step 2.5e-7 dB; carry fades at its slope (0.0087 dB per sample) for 20 ms; band gain's largest step 0.499 dB, equal to the destination's own attack in the control | PASS |
+| D1 latency, saved Direction | plugin | unchanged | unchanged (latency equal; `b1_dynDir` still Up) | PASS |
+| C1 parameter order | plugin, golden file | each band's 6 new rows inserted after its released rows: 217 of the 248 released parameters at a different index (from index 29, `b2_bypass`) | released 248 parameters in their original order (main's golden, verbatim); 48 new rows at 248–295 | PASS |
+| C1 old state over a model instance, saved model state, undo/redo, automation by index | plugin | n/a (new tests) | old state over a FET instance renders bit-identically to a fresh load; model state round trip; undo/redo across `b1_thresh` and `b1_model`; automation at indices 3, 29, 232, 247, 248 reaches the right parameter | PASS |
+
+D1 is measured on the band's gain traces, not the audio: the destination model's own movement is
+removed by a control band that was on the destination model from the start and whose Range opens
+at the switch, so what remains is the carried gain alone. Blend's overlap stage re-seeds when a
+band's command changes sign, which gives an applied step of up to 0.18 dB as the Up boost fades
+through 0 dB (existing Blend behaviour); the applied allowance of 0.2 dB above the control was set
+after the first measurement and is disclosed as such in SPEC.md §9.2.
+
+The legacy fingerprints (six Precision sessions) are bit-identical to main 478c7fa at 574472d
+(`evidence/legacy_check_corrections.txt`), and the 42 listening-kit files rendered at 574472d have
+data identical to the kit in `listening_kit/` (the stored files also carry a C2PA chunk).
+
+### Integrated FET attack, replacement method (SPEC.md §9.4)
+
+The band attack part of §8 test 6 stays INVALID as recorded. The replacement method was written
+into SPEC.md §9.4 (commit 63f9010) before it was run (`evidence/attack_9_4.txt`).
+
+| Part | Criterion | Result | Status |
+|---|---|---|---|
+| 1 Integration fidelity, 8 configurations (1 kHz in 300–3000 Hz and 8 kHz in 2–16 kHz; 4:1 and 20:1; 20 and 800 µs) | applied band gain within 0.001 dB of a standalone core ticked on the level the band's core received, step to +50 ms; same t63 sample | worst 6.5e-7 dB; t63 identical in all 8 (2 to 34 samples) | PASS |
+| 1 Sensitivity | a 1-sample shifted reference and band coarse updates (16) must break the 0.001 dB criterion | shifted 0.35–3.99 dB; coarse 4.2–7.4 dB | PASS (both controls detected) |
+| 2a Attack 20 µs, 8 kHz carrier, 16 step phases | worst t63 ≤ 0.25 ms at every ratio | worst 0.063 ms (4:1, 8:1, 12:1), 0.083 ms (20:1); detector build-up 0.035 ms | PASS |
+| 2a Negative control | coarse updates (16) must fail | worst 0.375 ms at every ratio | PASS (control fails) |
+| 2b Attack 800 µs | t63 at 4:1 is 3x to 7x t63 at 20:1, every phase | 3.0 to 4.5 (means 0.383 / 0.104 ms); 5.0 with the detector build-up removed | PASS, at the lower bound in one phase |
+| 2b Negative control | feed-forward must fail | 0.89 to 0.92 | PASS (control fails) |
+
+Two choices the frozen text left open were fixed in the test before its first run: (b) is checked
+at every phase rather than on an average, and a negative control counts as failing when its
+criterion is violated in at least one case. The test hooks (`setModelLevelTrace`,
+`setModelDiagnostics`) are null or default in the plugin and change no output.
+
 ## Artifacts (outside Git)
 
 All under `/mnt/project-files/multi-comp/m3a/` (the project's shared folder; hashes in
@@ -85,7 +143,7 @@ show history-dependent recovery. Whether those differences are musically useful 
 | Test | Status | Measured |
 |---|---|---|
 | 6 FET release through a 300–3000 Hz band, 1 kHz tone | PASS | 51.5 / 254.5 / 1113.6 ms for 50 / 250 / 1100 (within +5 %) |
-| 6 FET attack through the band | INVALID (method) | 20 µs: worst t63 0.646 ms; 800 µs: 0.729 ms (4:1) vs 0.667 ms (20:1), ratio 1.09 |
+| 6 FET attack through the band | INVALID (method), kept | 20 µs: worst t63 0.646 ms; 800 µs: 0.729 ms (4:1) vs 0.667 ms (20:1), ratio 1.09. Replaced by SPEC §9.4: PASS, see Review corrections |
 | 6 Width effect | reported | Width 200 % gives the same t63 and final reduction (7.39 dB) at the band centre |
 | 7 Requested vs applied, two overlapping bands | PASS | Stack: trace equals applied, sample for sample. Blend: FET band requested 17.57 dB, applied 14.47 dB |
 
@@ -105,7 +163,7 @@ to decide, not something applied after the fact.
 | 9 State | PASS | a state without the new fields loads every band as Precision with defaults (also over a stale FET value); round trip; unknown future field kept; undo/redo of a model change |
 | 9+ Presets | PASS | a starter preset (no model fields) loaded over a FET band restores Precision; a user preset keeps model and colour |
 | 10b Switch from Precision in its adaptive release tail (added after review) | PASS | Precision (adaptive release 100 %) to FET mid-tail: largest gain step 0.0008 dB (13.12 dB before the fix) |
-| 10b Switch from Precision with Direction Up | reported, known limitation | largest gain step 8.30 dB: a cut-only model cannot continue an upward gain, so the new model starts neutral (SPEC.md §7) |
+| 10b Switch from Precision with Direction Up | not acceptable per the review; fixed | 8.30 dB step at 619daac. Fixed by the Direction carry (SPEC §9.2): see Review corrections, D1 |
 | 10 Transitions | PASS | switching Precision/FET/Opto every 0.5 s on a steady −18 dBFS tone: largest sample-to-sample gain step 0.111 dB (limit 0.5); 0 allocations while switching, automating and running 8 model bands (counter active on this platform) |
 | 11 Harmonics vs level | PASS | colour 100 %, THD (H2–H5) −24 → −3 dBFS: FET −67.0 → −53.1 dB, Opto −59.6 → −52.0 dB |
 | 11 FET harmonics vs depth | PASS (small margin) | −6 dBFS, same output level: shallow −42.03 dB, deep −41.46 dB |
@@ -150,6 +208,39 @@ and one drive delay line per band and channel, allocated in prepare; no audio-th
 lines (128 KB) are a separate heap block made with the engine. Peak memory on identified
 hardware: NOT MEASURED.
 
+#### CPU at the corrected candidate (review corrections)
+
+The FAIL above stays on record. Re-measured at the corrected code with a paired method
+(`tl_bench <seconds> paired <rounds>`): Precision and the four model scenarios are built once and
+measured in rotated rounds on one pinned CPU, so each round compares them under the same machine
+load (`evidence/bench_corrections.txt`). Two runs of 16 rounds, ns per stereo frame, median
+[min, max], and the ratio to the Precision figure of the same round:
+
+| Scenario | Run A | Run B | Same round vs Precision (A / B) |
+|---|---|---|---|
+| Precision (candidate) | 591.9 [580.8, 669.5] | 584.2 [579.1, 720.5] | 1.000x |
+| FET, colour 0 % | 730.3 [710.0, 853.7] | 713.4 [710.3, 835.5] | 1.22x [1.06, 1.46] / 1.22x [1.16, 1.23] |
+| FET, colour 50 % | 1033.7 [1022.2, 1511.0] | 1024.0 [1019.6, 1066.4] | 1.76x [1.56, 2.53] / 1.75x [1.48, 1.78] |
+| Opto, colour 0 % | 853.4 [841.9, 993.0] | 847.8 [841.4, 977.4] | 1.45x [1.28, 1.63] / 1.45x [1.20, 1.56] |
+| Opto, colour 50 % | 1161.5 [1142.1, 1420.7] | 1144.4 [1135.8, 1349.4] | 1.97x [1.73, 2.37] / 1.96x [1.63, 2.30] |
+
+Against main's own Precision (the baseline binary from 478c7fa, run alternately with the
+candidate, 8 rounds): main 554–603 ns, candidate Precision 564–628 ns; Opto 50 % divided by main's
+Precision of the same round 1.85x to 2.08x, median about 1.99x. Against the frozen fixed limit
+(2 × 698.9 = 1398 ns): every median passes and the worst single rounds (1420.7 and 1480.7 ns, the
+latter in a trial run) exceed it.
+
+Status: Opto with colour 50 % stays FAIL under the frozen method (some rounds exceed both the
+fixed limit and 2x of Precision in the same round); its medians sit just under 2x. This VM cannot
+separate 1.97x from 2.0x reliably; the Mac Studio run of `tl_bench 2 paired 16` is the measurement
+that can settle it. Work done on equivalent cost: a profile shows the colour stage's per-sample
+exp and log (its antiderivative, for ADAA) and the Opto core's logs as the main costs. Two changes
+that keep the output bit-identical were tried and measured, and reverted because neither moved the
+figures beyond noise: per-curve constants of the antiderivative precomputed, and forced inlining
+of the Opto core's tick. A cheaper colour (approximated curve or antiderivative, or ADAA only above
+a level) would change the sound and the kit, so it is a decision for the owner, not applied. The
+budget has not been changed.
+
 ### Not run in M3-A
 
 - DAW tests (Cubase), host compatibility beyond CI validators: NOT RUN.
@@ -172,7 +263,8 @@ same-family review; independent review (Codex, run by the owner) is PENDING.
 | The Opto exposure memory stopped decaying in the at-rest fast path (and the full path ran its logs through minutes of silence) | decay it in the fast path | test 5b |
 
 The reviewer reported no other findings. A switch from Precision with Direction Up cannot be continued
-by a cut-only model; this is recorded as a known limitation, not fixed.
+by a cut-only model; this was recorded as a known limitation at the time. The independent review
+did not accept it, and it is fixed in the corrections (SPEC.md §9.2).
 
 The SPEC draft also had a same-family review at A1 (SPEC.md header); its findings were folded into
 SPEC.md before the freeze. The itemised list of that review was not kept outside the session.

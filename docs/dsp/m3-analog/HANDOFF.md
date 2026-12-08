@@ -3,15 +3,24 @@
 ## Current state
 
 FET Classic and Opto Leveler are selectable per band beside Precision (the existing compressor),
-on branch `feature/m3a-analog-models` (draft PR; see REVIEW.md for base, head and CI). Precision is
-bit-identical to main 478c7fa when no band selects a model. All automated acceptance tests of
-SPEC.md §8 pass except two items recorded in EVIDENCE.md: the band-level attack part of test 6
-(INVALID: a 1 kHz tone cannot resolve sub-millisecond attack) and the CPU budget for Opto with
-colour (FAIL, marginal: over the fixed 2x limit in three of four runs on a noisy shared VM, 1.71x of
-Precision in the same run on the latest two).
+on branch `feature/m3a-analog-models` (draft PR 23; see REVIEW.md for base, head and CI). Precision
+is bit-identical to main 478c7fa when no band selects a model.
 
-Owner gates, all open: listening (PENDING), independent Codex review (PENDING), merge approval.
-Nothing has been merged or released. The next analog milestone has not been started.
+The independent review (Sean, in ChatGPT, on 8d3eab3; not a Codex CLI review) found defects that
+are now corrected (EVIDENCE.md, "Review corrections"): Range lowered or reopened (Opto and FET),
+the 8.3 dB step when switching from Precision with Direction Up, and a changed host parameter
+order (the released order is restored, new parameters appended). The band attack test has a
+replacement method that passes; the original test 6 result stays INVALID on record. CPU: Opto with
+colour 50 % stays FAIL on record (medians just under 2x of Precision, single rounds over it, on a
+noisy VM; a Mac Studio run can settle it).
+
+UI: this branch has only the functional Model tab in the band inspector. The Soft Glass UI work is
+PR 22 (`claude/happy-hamilton-sjg1nb`, a79e97d), separate and not combined with this branch; a
+combined build is a later step that needs its own review.
+
+Owner gates, all open: listening (PENDING), owner-run Codex review (PENDING), merge approval.
+Nothing has been merged, released or installed on the owner's Mac. The next analog milestone has
+not been started.
 
 ## Task ledger
 
@@ -31,9 +40,21 @@ failing gate: three fix attempts, then diagnosis and a written decision. Attempt
 | A5 evidence, kit, review packet, draft PR | Claude | A4 | `docs/dsp/m3-analog/*`, `tests/M3aRenderKit.cpp` | done (CI per REVIEW.md) | 1 | this folder |
 | Listening in Cubase | Sean | A5 | | PENDING | | checklist below |
 | Codex review | Sean (runs Codex) | A5 | | PENDING | | REVIEW.md |
-| Decide CPU budget and test 6 method | Sean | A5 | | open | | REVIEW.md questions |
+| Decide CPU budget and test 6 method | Sean | A5 | | superseded by the corrections round | | REVIEW.md questions |
+| C0 corrections brief from the ChatGPT review (8 Dec) | Sean | 8d3eab3 | | received | | brief A–G |
+| C1 Range ramp, Opto history (R1, R2) | Claude | C0 | `AnalogModels.h`, `tests/M3aCorrection*.cpp` | done (ad9cdc6) | 2 (band R1 control first started without the silence) | `evidence/corrections_*` |
+| C2 Direction Up carry (D1) | Claude | C0 | `DynamicsCore.*`, tests | done (ad9cdc6) | 2 (first criteria mixed in the destination's own attack) | same |
+| C3 released parameter order (C1) | Claude | C0 | `ParameterSchema.cpp`, goldens, tests | done (4b5c293) | 1 | same |
+| C4 integrated attack method §9.4 | Claude | C0 | SPEC.md, test hooks, tests | done (63f9010, a0e5822): PASS | 1 | `evidence/attack_9_4.txt` |
+| C5 CPU re-measure, equivalent-work attempts | Claude | C1–C4 | `bench/Benchmark.cpp` | done (574472d): FAIL kept | 2 tries, both reverted (no gain) | `evidence/bench_corrections.txt` |
+| C6 install and rollback scripts | Claude | C0 | `docs/dsp/m3-analog/scripts/` | done (ac6e757), dry run on Linux with stub tools; not run on a Mac | 1 | `evidence/installer_dryrun.txt` |
+| Codex review of the corrected candidate | Sean (runs Codex) | C1–C6 | | PENDING | | REVIEW.md |
 
-Resources used: one Claude Opus 5.5 thread session with shell, build and test tools on a shared
+Corrections round: one Claude Opus 5.5 thread session, no sub-agents (DynamicsCore and
+AnalogModels were edited by one session only), one build directory. Context use: unknown (not
+visible to the session); one automatic compaction happened. Token counts and cost: unknown.
+
+Resources used (first round): one Claude Opus 5.5 thread session with shell, build and test tools on a shared
 4-vCPU Linux VM, and one Opus 5.5 reviewer sub-agent for the A5 code review (at most two active at
 once). Sonnet and Haiku were not available in this session. No paid external services, no Gemini,
 no TypeSafe.ai. Token counts and cost: unknown. Context: one automatic compaction happened during
@@ -45,38 +66,44 @@ working notes.
 Outside Git, in the project folder `multi-comp/m3a/` (download from the channel's files):
 `listening_kit/` (43 WAVs + `manifest.csv` + `SHA256SUMS`), `evidence/`, `baseline/`.
 
-## Build and install the branch on the Mac Studio
+## Build and install the candidate on the Mac Studio
 
-One block for Terminal. It switches the existing clone to the M3-A branch, builds AU, VST3 and
-CLAP, and installs them to `/Library/Audio/Plug-Ins` (asks for your password once). It replaces the
-currently installed Tone Legion Multiband; run `mac-build-install.sh` afterwards to go back to main.
+Replaces the earlier one-block install, which relied on bash word splitting and broke under zsh.
+Two scripts, for review before use: `docs/dsp/m3-analog/scripts/install-m3a-candidate.sh` and
+`rollback-m3a-candidate.sh` (also in the channel folder `multi-comp/m3a/scripts/`). They are bash
+scripts run with `bash`, so the login shell does not matter. Claude has not run them on a Mac;
+they were dry-run on Linux with stand-in tools (`evidence/installer_dryrun.txt`: success, rollback,
+auval failure, signature failure, missing build output, wrong commit), which does not exercise the
+real codesign, auval or macOS behaviour.
+
+What the install does: checks the tools and that no DAW is running; builds AU, VST3 and CLAP from
+the exact commit given (it stops if the branch is at another commit); validates each bundle in a
+staging copy (Info.plist, arm64 executable, ad-hoc signature applied and verified); backs up the
+installed bundles to `~/ToneLegion-plugin-backups/<time>/` and verifies the backup file by file;
+swaps each bundle in and verifies it against the staged copy and its signature; runs auval and
+requires exit code 0. Any failure after the swap starts restores the backup, verifies the restore,
+and exits 1. SUCCESS is printed only when every step passed.
+
+In Terminal, with Cubase closed (replace the commit with the head given in the PR):
 
 ```
-set -e
-[ -d ~/Developer/Multi_Band_Compressor ] || git clone https://github.com/Sean0Destroy/Multi_Band_Compressor.git ~/Developer/Multi_Band_Compressor
-cd ~/Developer/Multi_Band_Compressor
-for d in "$HOME"/Library/Python/*/bin /opt/homebrew/bin /usr/local/bin; do [ -d "$d" ] && PATH="$d:$PATH"; done; export PATH
-git fetch origin
-git checkout feature/m3a-analog-models
-git pull --ff-only origin feature/m3a-analog-models
-git submodule update --init --recursive
-echo "Building $(git rev-parse --short HEAD)"
-cmake -S . -B build-mac -DCMAKE_BUILD_TYPE=Release -DCMAKE_OSX_ARCHITECTURES=arm64 -DCMAKE_POLICY_VERSION_MINIMUM=3.5 -DTL_BUILD_CLAP=ON -DTL_BUILD_TESTS=OFF -DTL_BUILD_BENCH=OFF
-cmake --build build-mac --config Release --parallel "$(sysctl -n hw.ncpu)" --target ToneLegionMultiband_AU ToneLegionMultiband_VST3 ToneLegionMultiband_CLAP
-ART="build-mac/ToneLegionMultiband_artefacts/Release"; NAME="Tone Legion Multiband"
-for pair in "AU component Components" "VST3 vst3 VST3" "CLAP clap CLAP"; do set -- $pair
-  sudo mkdir -p "/Library/Audio/Plug-Ins/$3"; sudo rm -rf "/Library/Audio/Plug-Ins/$3/$NAME.$2"
-  sudo ditto "$ART/$1/$NAME.$2" "/Library/Audio/Plug-Ins/$3/$NAME.$2"
-  sudo codesign --force --deep --sign - "/Library/Audio/Plug-Ins/$3/$NAME.$2" >/dev/null 2>&1 || true
-done
-killall -9 AudioComponentRegistrar >/dev/null 2>&1 || true
-auval -v aufx Tlmb Tlgn >/tmp/tl-auval.log 2>&1 && echo "auval PASSED" || echo "auval did not pass: see /tmp/tl-auval.log"
-echo "Installed $(git rev-parse --short HEAD). Quit and reopen Cubase."
+cd ~/Developer/Multi_Band_Compressor && git fetch origin feature/m3a-analog-models && git checkout feature/m3a-analog-models && git merge --ff-only origin/feature/m3a-analog-models
+bash docs/dsp/m3-analog/scripts/install-m3a-candidate.sh --commit <head commit from the PR>
 ```
+
+To go back to what was installed before (restores and verifies, auval again if an AU was there):
+
+```
+bash ~/Developer/Multi_Band_Compressor/docs/dsp/m3-analog/scripts/rollback-m3a-candidate.sh
+```
+
+(With no argument it uses the newest backup; pass a backup folder to pick another.) Copies of the
+plugin in `~/Library/Audio/Plug-Ins` are reported, not changed.
 
 To reproduce the listening kit on the Mac instead of downloading it, configure with
 `-DTL_BUILD_TESTS=ON`, build `tl_tests`, then run
-`TL_RENDER_DIR=~/Desktop/m3a_kit build-mac/tests/tl_tests "[.m3a-render]"`.
+`TL_RENDER_DIR=~/Desktop/m3a_kit build-mac/tests/tl_tests "[.m3a-render]"`. The kit rendered at
+the corrected candidate is identical to the stored one.
 
 ## Cubase listening checklist
 
@@ -100,7 +127,12 @@ Listen for, per source
 - Dense mix: which model you would reach for on a bus band, and why.
 
 Live checks
-- Switching Model while audio plays: any click, jump or dropout?
+- Switching Model while audio plays: any click, jump or dropout? Include a band on Precision with
+  Direction Up (a boost) switched to FET and to Opto, and back (corrected: should glide over 20 ms).
+- Range under heavy reduction: pull Range from 24 to 0 on a FET and an Opto band (should glide
+  down over 20 ms, no thump); leave an Opto band at Range 0 through a long silence, then raise
+  Range on new material (should start fresh, not clamp).
+- Automation lanes recorded on an older build: still drive the same parameters?
 - Model Colour 0 → 100 %: where does it stop being useful?
 - FET Ratio 4:1 → 20:1 and attack 20 → 800 µs: audible differences as expected?
 - Opto Compress vs Limit.
@@ -139,5 +171,7 @@ Repository Sean0Destroy/Multi_Band_Compressor, branch `feature/m3a-analog-models
 (`runModelChunk`, `runModelColour`), `source/dsp/BandEngineBase.cpp` (model colour, drive delay).
 Notes for TLAI ingestion: `TLAI_NOTES.md`.
 Tests: `tests/AnalogModelTests.cpp`, `tests/BandModelTests.cpp`, `tests/LegacyRenderTests.cpp`,
-`tests/M3aRenderKit.cpp`. Do not merge, release, or start the next analog milestone without
+`tests/M3aRenderKit.cpp`, and for the review corrections `tests/M3aCorrectionTests.cpp`,
+`tests/M3aCorrectionPluginTests.cpp` (SPEC.md §9). Working notes of the corrections round are in
+the channel folder `.task-notes/`. PR 22 (UI) is separate; do not combine without review. Do not merge, release, or start the next analog milestone without
 Sean's word. Leave PR 11 and PR 20 alone. Private audio stays out of Git.
