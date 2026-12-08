@@ -4,9 +4,11 @@
 
 #include <array>
 #include <functional>
+#include <optional>
 #include <vector>
 
 #include "PluginProcessor.h"
+#include "PeakHover.h"
 #include "Theme.h"
 #include "analysis/SpectrumAnalyzer.h"
 
@@ -35,6 +37,10 @@ public:
     ~SpectrumView() override;
 
     void setSelectedSlot (int slot);
+
+    /** The display module this view sits in, in this view's coordinates: the view paints that
+        surface around its plot so the plot is the only dark rectangle (no nested well). */
+    void setModuleBackdrop (juce::Rectangle<float> moduleInViewCoordinates) { moduleBackdrop = moduleInViewCoordinates; }
     int getSelectedSlot() const noexcept { return selectedSlot; }
 
     std::function<void (int slot)> onSelect;        // a band was clicked or created
@@ -75,7 +81,7 @@ public:
     /** Sets a band's direction and range from a signed amount (as a vertical drag does). */
     void setDynamics (int slot, double signedDb);
     static constexpr double maxDynamicsDb = 48.0;   // the Range parameter's maximum
-    static constexpr float dotRadius = 7.0f, dotGrabPixels = 10.0f, arrowGrabPixels = 9.0f;
+    static constexpr float dotRadius = 9.0f, dotGrabPixels = 10.0f, arrowGrabPixels = 9.0f;
     static constexpr float arrowMinOffset = 16.0f;  // the marker stays this far from the dot at Range 0
 
     // ---- What is drawn (also for tests) -------------------------------------------------------
@@ -85,6 +91,39 @@ public:
     double bandGain (int slot) const noexcept { return bandsShown[(size_t) juce::jlimit (1, schema::kActiveSlots, slot) - 1].gain; }
     const analysis::SpectrumAnalyzer& inputAnalyzer() const noexcept  { return analyzerIn; }
     const analysis::SpectrumAnalyzer& outputAnalyzer() const noexcept { return analyzerOut; }
+
+    // ---- Peak call-out (one, only after a 1 s hover over a peak of the output trace) --------------
+    /** Clock in milliseconds (monotonic). Default: juce::Time::getMillisecondCounterHiRes. */
+    void setClockForTesting (std::function<double()> millisecondClock);
+    /** Drives the hover without a real mouse (mouseMove / mouseExit call these). */
+    void hoverAt (juce::Point<float>);
+    void hoverExit();
+    /** Re-evaluates the hover now (refresh() calls it every UI tick). */
+    void updatePeakHover();
+    /** Hides the call-out and demands a fresh full second: tab change, resize / scale, close. */
+    void resetPeakHover();
+    /** True while a call-out is on screen: the dwell is complete and a collision-free placement exists. */
+    bool isPeakCalloutVisible() const noexcept { return peakHover.isVisible() && ! calloutSuppressed; }
+    /** The dwell is complete but no placement is clear of the handles and the plot edge: nothing is drawn. */
+    bool isPeakCalloutSuppressed() const noexcept { return peakHover.isVisible() && calloutSuppressed; }
+    double getPeakCalloutHz() const noexcept { return isPeakCalloutVisible() ? peakHover.target().hz : 0.0; }
+    /** Text, leader and diamond together, inside plotBounds(); empty while hidden. */
+    juce::Rectangle<float> getPeakCalloutBounds() const noexcept { return isPeakCalloutVisible() ? calloutBounds : juce::Rectangle<float>(); }
+    /** Tests only: the output analyzer, to feed known signals without the audio FIFO. */
+    analysis::SpectrumAnalyzer& outputAnalyzerForTesting() noexcept { return analyzerOut; }
+    /** The display trace of the output analyzer exactly as paint() computes it (one value in dB per
+        `traceStepPixels` column of plotBounds(), from its left edge). Read-only, for tests. */
+    void fillDisplayTraceForTesting (std::vector<float>& dbOut) const { fillTrace (analyzerOut, plotBounds(), dbOut); }
+    static constexpr float traceStepPixels = 2.0f;
+
+    /** The backing of the band read-out drawn along the top of the plot while a band is pointed at
+        or dragged; empty when none is shown. The peak call-out keeps clear of it. */
+    juce::Rectangle<float> getBandReadoutBounds() const;
+    /** Band editing has priority: a pointer on a band's handles (dot, Range arrow, edges) never
+        starts a peak dwell. Inside a band's body (its frequency range, away from the handles) peaks
+        are read as anywhere else, as reference 02 shows (a peak inside the selected band); the
+        call-out is painted only, so a drag of the body still works as before. */
+    static constexpr bool bandBodyBlocksPeakHover = false;
 
     void paint (juce::Graphics&) override;
     void mouseMove (const juce::MouseEvent&) override;
@@ -146,10 +185,25 @@ private:
     // so a band's curves always start and end on the shared curve.
     double withOthersDb (int slot, double hz, double gain) const;
     void drawReadout (juce::Graphics&, juce::Rectangle<float> plot) const;
+    struct ReadoutPiece { juce::String text; juce::Colour colour; };
+    struct ReadoutLayout
+    {
+        int slot = 0;
+        std::vector<ReadoutPiece> pieces;
+        float left = 0.0f, right = 0.0f, top = 0.0f;
+        juce::Rectangle<float> backing;
+    };
+    std::optional<ReadoutLayout> bandReadoutLayout (juce::Rectangle<float> plot) const;
     void drawGrid (juce::Graphics&, juce::Rectangle<float> plot) const;
     void drawSpectrum (juce::Graphics&, juce::Rectangle<float> plot, const analysis::SpectrumAnalyzer&, juce::Colour, bool fill) const;
     void drawBands (juce::Graphics&, juce::Rectangle<float> plot) const;
     void drawResponse (juce::Graphics&, juce::Rectangle<float> plot) const;
+    void drawSelectedRegion (juce::Graphics&, juce::Rectangle<float> plot) const;
+    void drawHandles (juce::Graphics&) const;
+    void drawPeakCallout (juce::Graphics&) const;
+    void fillTrace (const analysis::SpectrumAnalyzer&, juce::Rectangle<float> plot, std::vector<float>& dbOut) const;
+    std::optional<PeakHover::Peak> findPeakNear (juce::Point<float> pointer, juce::Rectangle<float> plot);
+    bool layoutCallout (juce::Rectangle<float> plot, float peakX, float peakY);
 
     PluginProcessor& processor;
     std::array<BandParams, schema::kActiveSlots> params {};
@@ -167,6 +221,22 @@ private:
     std::vector<juce::RangedAudioParameter*> gestureParams;   // the parameters with an open gesture
     int gestureSlot = 0;
     Hit hover;
+
+    // Peak call-out
+    PeakHover peakHover;
+    std::function<double()> clock;
+    std::optional<juce::Point<float>> hoverPos;
+    std::vector<float> hoverTrace;                    // displayed output trace in dB, one value per column
+    juce::Rectangle<float> calloutBounds, calloutText;
+    juce::Point<float> calloutDiamond, calloutLeaderEnd;
+    juce::String calloutLabel;
+    bool calloutSuppressed = false;
+
+    // Reused by paint (message thread only), so nothing is allocated per frame once warmed up.
+    mutable std::vector<float> paintTrace;
+    juce::Rectangle<float> moduleBackdrop;
+    mutable std::vector<float> binPower;              // fillTrace scratch: analyzer bins as power
+    mutable juce::Path pathLine, pathArea;
 
     JUCE_DECLARE_NON_COPYABLE_WITH_LEAK_DETECTOR (SpectrumView)
 };

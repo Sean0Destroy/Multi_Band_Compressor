@@ -91,12 +91,16 @@ void drawWell (juce::Graphics& g, juce::Rectangle<float> r)
     g.drawRoundedRectangle (r.reduced (0.5f), radiusWell, 1.0f);
 }
 
-void drawModule (juce::Graphics& g, juce::Rectangle<float> r)
+juce::ColourGradient moduleGradient (juce::Rectangle<float> r, juce::Colour base)
+{
+    return juce::ColourGradient (base.brighter (0.06f), r.getX(), r.getY(), base.darker (0.10f), r.getX(), r.getBottom(), false);
+}
+
+void drawModule (juce::Graphics& g, juce::Rectangle<float> r, juce::Colour base)
 {
     juce::Path shape;
     shape.addRoundedRectangle (r, radiusModule);
-    g.setGradientFill (juce::ColourGradient (surface.brighter (0.06f), r.getX(), r.getY(),
-                                             surface.darker (0.10f), r.getX(), r.getBottom(), false));
+    g.setGradientFill (moduleGradient (r, base));
     g.fillPath (shape);
 
     // A lit top edge: the card catches light from above.
@@ -132,9 +136,10 @@ void drawCard (juce::Graphics& g, juce::Rectangle<float> r, bool selected)
 
     if (selected)
     {
-        g.setColour (accent.withAlpha (0.14f));
+        // Amber selection (approved layout): a soft halo inside a fine amber edge.
+        g.setColour (selection.withAlpha (0.16f));
         g.drawRoundedRectangle (r.reduced (2.5f), radiusModule - 2.5f, 3.0f);
-        g.setColour (accent.withAlpha (0.9f));
+        g.setColour (selection.withAlpha (0.92f));
         g.drawRoundedRectangle (r.reduced (0.75f), radiusModule - 0.75f, 1.5f);
     }
     else

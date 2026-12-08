@@ -7,9 +7,11 @@
 
 namespace tl::ui
 {
-/** Analog-style needle for the gain reduction of the selected band: brass scale from 0 to 20 dB
-    (square-root spacing, so the first few dB get the most room) and a needle with a short
-    ballistic (time constant 0.12 s). Display only; message thread. */
+/** Analog gain-reduction meter of the selected band: an ivory face with a scale from 0 dB (left)
+    to 20 dB (right) in square-root spacing (so the first few dB get the most room) and a needle
+    with a short ballistic (one-pole, time constant 0.12 s). Units: dB of gain reduction (the
+    deeper of the band's two channels, as the band card's ladder shows); for an Up band, dB of
+    upward gain on the same scale. Display only; message thread. */
 class NeedleMeter final : public juce::Component
 {
 public:
@@ -23,7 +25,7 @@ public:
     /** From the editor's timer: `grDb` <= 0 is the band's current gain reduction. */
     void update (float grDb, double nowMs);
 
-    /** Needle angle for `grDb` of reduction (>= 0), in degrees from vertical: +50 at 0 dB, -50 at 20 dB. */
+    /** Needle angle for `grDb` of reduction (>= 0), in degrees from vertical: -50 at 0 dB, +50 at 20 dB. */
     static float angleFor (float reductionDb) noexcept;
     float getNeedleAngle() const noexcept { return angle; }
     juce::String getTitleText() const;
@@ -35,7 +37,7 @@ public:
 private:
     int slot = 0;
     bool upward = false;
-    float angle = 50.0f, paintedAngle = 1000.0f;
+    float angle = -50.0f, paintedAngle = 1000.0f;
     double lastMs = -1.0;
 
     JUCE_DECLARE_NON_COPYABLE_WITH_LEAK_DETECTOR (NeedleMeter)

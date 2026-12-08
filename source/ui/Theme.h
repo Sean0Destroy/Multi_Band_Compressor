@@ -42,12 +42,19 @@ inline const juce::Colour meterHigh  { 0xffd2f4f8 };   // a level bar near 0 dBF
 inline const juce::Colour ladderOff  { 0xff253c54 };   // an unlit gain-reduction step
 inline const juce::Colour emptyBase  { 0xff162a3f };   // an empty strip's place (drawn faint)
 
-/** Permanent slot colours (slot 1..8), pastel. Always shown together with the slot number. */
+// Approved Multiband layout (UI milestone): selection and the analog gain-reduction meter.
+inline const juce::Colour selection  { 0xfff2b46a };   // soft amber: the selected band card, the active compressor model
+inline const juce::Colour ivory      { 0xfff1e8d2 };   // the gain-reduction meter's face
+inline const juce::Colour ivoryShade { 0xffd9ccad };   // its lower edge (face gradient)
+inline const juce::Colour ivoryInk   { 0xff2b2722 };   // scale, figures and needle on the ivory face
+
+/** Permanent slot colours (slot 1..8), pastel. Always shown together with the slot number.
+    Slot 4 is cyan and slot 5 green, as the approved reference (they were the other way round). */
 inline juce::Colour slotColour (int slot) noexcept
 {
     static const std::array<juce::uint32, schema::kActiveSlots> c {
-        0xfff28b9a, 0xfff6b577, 0xffead473, 0xff91d5a0,
-        0xff7fd3c8, 0xff8cc4f0, 0xffb3a9f2, 0xffe39bd8 };
+        0xfff28b9a, 0xfff6b577, 0xffead473, 0xff6fd8ee,
+        0xff91d5a0, 0xff8cc4f0, 0xffb3a9f2, 0xffe39bd8 };
     return juce::Colour (c[(size_t) juce::jlimit (1, schema::kActiveSlots, slot) - 1]);
 }
 
@@ -63,17 +70,19 @@ inline constexpr int bodyPadTop        = 0;     // panels start right under the 
 inline constexpr int bodyPadBottom     = 16;
 inline constexpr int bodyPadSide       = 16;
 inline constexpr int bodyGap           = 14;    // between the left column and the master strip
-inline constexpr int rowGap            = 12;    // display / strips / inspector
-inline constexpr int displayHeight     = 262;   // default; the display takes any extra height
-inline constexpr int displayMinHeight  = 200;
-inline constexpr int columnStripHeight = 308;
-inline constexpr int inspectorHeight   = 178;
-inline constexpr int needleWidth       = 232;
-inline constexpr int masterWidth       = 268;
-inline constexpr int stripGap          = 6;
+inline constexpr int rowGap            = 12;    // display / band row / inspector
+inline constexpr int displayTabHeight  = 36;    // the display panel's tab strip (Spectrum, Dynamics, Sidechain)
+inline constexpr int displayHeight     = 300;   // default, tab strip included; the display takes any extra height
+inline constexpr int displayMinHeight  = 200;   // the view under the tab strip, at least
+inline constexpr int columnStripHeight = 128;   // the row of compact band cards
+inline constexpr int inspectorHeight   = 338;   // the selected band's panel (needle, model, controls)
+inline constexpr int needleWidth       = 300;   // the ivory meter inside the inspector, at most
+inline constexpr int needleMinWidth    = 214;
+inline constexpr int masterWidth       = 280;
+inline constexpr int stripGap          = 8;
 inline constexpr int pad               = 8;
-inline constexpr int columnMinWidth    = 96;
-inline constexpr int columnMaxWidth    = 220;
+inline constexpr int columnMinWidth    = 92;
+inline constexpr int columnMaxWidth    = 200;
 inline constexpr int knobPrimary       = 36;    // smallest knob of the strip's first row (ratio)
 inline constexpr int knobSecondary     = 30;    // attack and release
 inline constexpr int knobCaptionGap    = 13;    // the legend between a knob and its value
@@ -112,16 +121,19 @@ void drawTracked (juce::Graphics&, const juce::String& text, juce::Rectangle<flo
 /** A recessed, rounded well with an inner shadow. */
 void drawWell (juce::Graphics&, juce::Rectangle<float>);
 /** A raised, rounded card with a lit top edge (strip, inspector panel, master strip). */
-void drawModule (juce::Graphics&, juce::Rectangle<float>);
+void drawModule (juce::Graphics&, juce::Rectangle<float>, juce::Colour base = surface);
 
 /** A band card: a module raised above the faceplate (lighter glass, soft drop shadow).
-    `selected` adds the ice outline. */
+    `selected` adds the amber outline. */
 void drawCard (juce::Graphics&, juce::Rectangle<float>, bool selected);
 
 /** The rounded slot chip: the slot number on its pastel colour. */
 void drawSlotChip (juce::Graphics&, juce::Rectangle<float>, int slot, float fontHeight);
 /** The faceplate behind everything: a navy gradient with two soft glows. */
 void drawBackdrop (juce::Graphics&, juce::Rectangle<float>);
+/** The fill gradient of a module (drawModule) spanning `r`, from `base` (default: surface). */
+juce::ColourGradient moduleGradient (juce::Rectangle<float> r, juce::Colour base);
+inline juce::ColourGradient moduleGradient (juce::Rectangle<float> r) { return moduleGradient (r, surface); }
 /** The Tone Legion Facet emblem, its 64-unit box mapped onto `box`. `wordWeight` uses the heavier
     strokes of the emblem that stands in for the O of the word mark. */
 void drawEmblem (juce::Graphics&, juce::Rectangle<float> box, bool wordWeight);
@@ -138,4 +150,13 @@ inline double contrastRatio (juce::Colour a, juce::Colour b) noexcept
     const double la = relativeLuminance (a), lb = relativeLuminance (b);
     return (juce::jmax (la, lb) + 0.05) / (juce::jmin (la, lb) + 0.05);
 }
+
+// ---- Spectrum (W1) ----
+inline const juce::Colour spectrumIn      { 0xff7d74d6 };   // input trace: quiet indigo, under the output
+inline const juce::Colour spectrumAmber   { 0xfff0a948 };   // the selected band's region and edges
+inline const juce::Colour spectrumCallout { 0xffe4f0f8 };   // peak call-out text, leader and diamond
+inline const juce::Colour analyzerSurface { 0xff0d2438 };   // the analyzer's module: deep blue navy, close to the plot's depth
+inline const juce::Colour plotBackground  { 0xff0f1c2f };   // the analyzer plot: deep navy, darker than the module
+inline const juce::Colour spectrumFill    { 0xff22b4c2 };   // the output trace's fill: deeper teal than its edge
+// ---- end Spectrum (W1) ----
 } // namespace tl::ui::theme

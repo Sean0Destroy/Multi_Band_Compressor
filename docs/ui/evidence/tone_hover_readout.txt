@@ -1,0 +1,4 @@
+Three-tone fixture (white noise 0.08 + 235 Hz 0.35, 1.6 kHz 0.12, 6.4 kHz 0.06), 48 kHz.
+Pointer at x(235 Hz), 60 % down the plot. Injected clock.
+999 ms: visible=0
+1000 ms: visible=1, read-out 235.03 Hz
