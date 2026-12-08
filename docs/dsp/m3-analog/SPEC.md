@@ -420,3 +420,55 @@ Reported, not bounded: the band gain's own largest step after the switch is the 
 attack from rest (FET 800 µs: 0.50 dB at 48 kHz, 0.59 dB at 44.1 kHz with makeup 6 dB and mix
 50 %; the control alone gives 0.47 dB there). §8 test 10's 0.5 dB bound stays for switches that
 continue the reduction.
+
+### 9.3 Parameter enumeration (C1)
+
+Defect: the v3 rows sat inside each band's block, so every released parameter after `b1_dynDir`
+moved (for example `b2_bypass` 29 → 35, `inGain` 232 → 280, `bypass` 247 → 295), and the golden
+manifest was regenerated to accept the new order. Hosts that address parameters by VST3 id
+(hashed from the string id) or by AU id were not shown to be affected; no Cubase corruption was
+observed or is claimed. The order still had to stay as released.
+
+Design: the complete released enumeration (every band's v1/v2 rows, then the globals with bypass
+at 247) comes first, unchanged; the 48 v3 rows follow it, slot by slot (`b1_model` = 248 …
+`b8_modelColour` = 295). IDs, names, ranges, enum values, defaults, VST3 ids and AU version
+hints are unchanged.
+
+Expectations: (1) the live manifest's first 248 lines equal `tests/golden/parameter_ids_v2_released.txt`,
+a verbatim copy of main 478c7fa's manifest that `TL_UPDATE_GOLDEN` never rewrites; every later
+line is versionHint 3. (2) A pre-M3-A state loaded over an instance already running models
+plays bit-identically to a fresh instance loaded with it. (3) A saved model state reloads into
+a fresh instance and into one holding other model values, and plays bit-identically to the
+source. (4) One gesture that changes a released and an appended parameter undoes and redoes as
+one. (5) Host automation by index reaches the released indices (b1_thresh 3, b2_bypass 29,
+inGain 232, bypass 247) and the new b1_model at 248, bit-identically to automation by id.
+
+### 9.4 Integrated FET attack (replaces the attack part of §8 test 6)
+
+The §8 test 6 attack result stays INVALID (method): on a 1 kHz tone in a 300–3000 Hz band the
+sine's first peak (0.25 ms) and the filters' ring-up mask the 0.02–0.23 ms loop times. That
+record is kept. The replacement, written before it was run:
+
+Part 1, integration fidelity (separates the detector and filters from the loop). One band,
+FET Classic, colour 0, makeup 0 dB, mix 100 %, Stack, mono, 48 kHz, blocks {1, 37, 128, 512}.
+Tone step −40 → −20 dBFS at 0.2 s, T −30, Range 40, in two configurations: 1 kHz in a 300–3000 Hz
+band and 8 kHz in a 2–16 kHz band. A test-only hook records the level the model receives each
+sample (|d| after the band's detector filter); the applied band gain is recorded after the
+overlap stage. Reference: a standalone FetCore with the same settings, ticked on the recorded
+level from the first sample. Criteria, ratios 4:1 and 20:1, attacks 20 and 800 µs:
+- |applied gain (dB) − reference (dB)| ≤ 0.001 dB at every sample from the step to 50 ms after;
+- the 63 % times of the two traces are the same sample.
+Method sensitivity (must fail the 0.001 dB criterion): the reference shifted by one sample; the
+band's own core switched to coarse updates (16 samples) against the normal reference.
+
+Part 2, loop timing through the band with a carrier that does not mask it. 2–16 kHz band,
+8 kHz tone (period 0.125 ms), step −40 → −20 dBFS, T −30, Range 40, measured on the applied gain
+from the step; t63 = first sample whose reduction reaches 63.2 % of the mean over the last
+100 ms of a 0.4 s hold; 16 step phases against the 16-sample grid:
+- (a) attack 20 µs, every ratio: worst t63 over the 16 phases ≤ 0.25 ms (§8 test 2's bound);
+- (b) attack 800 µs: t63 at 4:1 is 3x to 7x t63 at 20:1 (§8 test 2's closed-loop scaling).
+Reported beside them: the detector build-up (first sample after the step where the recorded
+level reaches 63.2 % of its final peak) and t63 minus that build-up.
+Negative controls through the band (test-only model diagnostics forwarded to the band's cores):
+feed-forward detector placement must make (b) fail; coarse updates (16 samples) must make (a)
+fail. A failure of (a) or (b) is reported as FAIL, not reworded.
