@@ -211,3 +211,77 @@ the three-tone fixture is kept for frequency and timing checks only.
 | V1a hover logic | worker | `source/ui/PeakHover.*`, hover part of `source/ui/SpectrumView.{h,cpp}` (`findPeakNear`, `updatePeakHover`, `layoutCallout`, `drawPeakCallout`), `tests/SpectrumHoverTests.cpp` | 70k tokens | H1–H3 fixed, regressions fail the old code, `[spectrum]` tests pass |
 | V1b rendering | worker | drawing part of `source/ui/SpectrumView.cpp`, `source/ui/Theme.{h,cpp}` (slot 4/5, plot tokens), display layout lines in `source/ui/PluginEditor.cpp`, screenshot/perf cases in `tests/EditorTests.cpp` | 90k tokens | M1–M10 addressed, captures written, `[ui]` tests pass |
 | V2 review + gates | bounded reviewer (read-only) + orchestrator (single build) | review notes; evidence; this file; PR body | reviewer 40k tokens | full gates run, evidence and handoff ready |
+
+### V1 — results
+
+| Task | Owner (actual) | Commit | Observed resource use |
+|---|---|---|---|
+| V0 mismatch list | orchestrator | `ddf35a2` | not observable for the orchestrator |
+| V1a hover logic | worker (Sonnet 5.5) + orchestrator fixes | `06cc9c2` | worker 113k tokens against a 70k allowance (overrun, reported by the harness); orchestrator not observable |
+| V1b rendering | orchestrator (changed from a worker: V1a's overrun, and the visual work needed the reference comparison already held) | `9955ceb` | not observable |
+| V2 review | bounded reviewer (Sonnet 5.5, read-only, 40k allowance) | see below | see below |
+
+Orchestrator fixes on top of the V1a worker:
+- The worker's crowded-layout test also passed on `862e14c`, so it is a guard, not a regression. Added
+  "handles beside the peak force the old fallback; no overlap now": a handle level with the peak on
+  each side makes all four old placements collide. It FAILS on `862e14c` (call-out on a handle,
+  verified in a worktree build) and passes now (clean suppression).
+- Identity preference limited to the jitter radius: after a meaningful move the nearest peak is
+  picked afresh (test extended; fails without the condition, verified by a temporary revert).
+
+V1b decisions:
+- Trace smoothing: the 1/6-octave box average became a tapered (biweight) power average, window
+  +-11.5 % of frequency (about the same noise bandwidth), never narrower than +-1.5 bins. The analyzer
+  bins and the FFT are unchanged; a flat spectrum reads its true level. This removes the plateaus and
+  the box-shaped tones; peaks keep their position, and the hover frequency still comes from the bins.
+- The band read-out moved from a strip above the plot into the plot's top headroom (+18..+12 dB) on a
+  backing; the call-out treats that strip as an obstacle while the read-out is up.
+- Slot 4 is cyan and slot 5 green (swapped), so eight colours stay distinct; colours follow the slot,
+  so reordering keeps identity.
+
+### Evidence (V1/V2)
+
+Real component snapshots, Linux, software renderer, 1360 x 896 at 2x, `TL_SCREENSHOT_DIR=… build/tests/tl_tests "[.screenshot]"`.
+
+| File | Signal | Shows |
+|---|---|---|
+| `analyzer_compare_reference_vs_compiled.png` | reference 01; music fixture; tone fixture | analyzer crops at the same width (labelled) |
+| `music_default.png` | broadband/music fixture | default state, no call-out |
+| `music_hover_visible.png`, `music_hover_readout.txt` | same | after 1000 ms dwell: one read-out (51.70 Hz, kick/bass region; the pointer stepped from 40 Hz until the first qualifying peak) |
+| `hover_compare_reference_vs_compiled.png` | reference 02; music fixture | call-out style only |
+| `tone_hover_999ms_spectrum_only.png`, `tone_hover_1000ms_spectrum_only.png`, `tone_hover_readout.txt` | three-tone fixture | 999 ms hidden, 1000 ms visible, read-out 235.03 Hz for the 235 Hz tone |
+| `approved_default.png`, `approved_hover_visible.png`, views, `editor_8_bands_min_size.png`, `approved_scale_125_hidpi.png` | three-tone fixture | refreshed with the corrected analyzer |
+
+Broadband/music fixture (defined in `tests/EditorTests.cpp`, "Editor screenshots"): synthetic and
+deterministic (the project owns no recording): pink noise (Kellet filter, `juce::Random` seed 1234)
++ kick every 500 ms (110 -> 48 Hz) + A1 bass saw (24 harmonics) + A3/C#4/E4 pad + hats every 125 ms,
+48 kHz, mono duplicated to stereo, 1.28 s through the real processor in 2048-sample chunks; four bands
+(20-120, 120-400, 400-1800, 2000-6000 Hz) at -30 dB threshold, other parameters default; band 2
+selected; captured after the last editor refresh (input and output analyzer taps).
+
+Remaining visual differences from reference 01 (for the owner's acceptance):
+- Analyzer tabs: the selected tab is filled cyan (shared `Segment` style); the reference outlines it.
+- The output edge has no soft glow (the reference's edge glows faintly); the response curve glow is similar.
+- Unselected band curves show their full reach across neighbouring bands; the reference's fade out sooner.
+- The module surface is lighter than the reference's (global theme, outside this correction).
+- Trace shapes follow the signal: the music fixture is smoother above 2 kHz than the illustration
+  (pink noise through the 1/6-octave-wide display average); input above output where the processor
+  compresses. Nothing is shaped to imitate the concept.
+- Still tracked, not addressed here: Stereo Mode / Direction captions touch at minimum width.
+
+### Paint cost (same `[.perf]` case and fixture in both builds: 8 bands, white noise, software renderer, 40 paints, median)
+
+Base = `862e14c` built in a separate worktree; new = this branch. Snapshot paint measurements only,
+not DAW frame rates.
+
+| Measure | base `862e14c` | new | |
+|---|---|---|---|
+| callgrind instructions, whole `[.perf]` case | 25.38 G | 24.33 G | -4.1 % |
+| callgrind, `SpectrumView::paint` inclusive | 11.65 G | 10.61 G | -8.9 % |
+| callgrind, `drawSpectrum` + `fillTrace` | 3.24 G | 2.39 G | |
+| wall clock, spectrum repaint 1x (3 interleaved runs) | 5.3-5.6 ms | 4.8-7.6 ms | noisy host |
+| wall clock, spectrum repaint 2x | 8.2-12.6 ms | 8.9-9.3 ms | noisy host |
+
+A gradient fill per texture hairline measured 2.46 G instructions against 0.42 G for solid
+rectangles (callgrind), so the texture stays solid `fillRect` (two segments). Wall-clock timing on this
+shared 4-core host varies by +-1.5 ms between runs; the instruction counts are the deterministic comparison.
