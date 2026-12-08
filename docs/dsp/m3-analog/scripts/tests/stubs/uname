@@ -1,0 +1,3 @@
+#!/bin/bash
+if [ "${1:-}" = "-m" ]; then echo "${STUB_UNAME_M:-arm64}"; exit 0; fi
+exec "$REAL_UNAME" "$@"

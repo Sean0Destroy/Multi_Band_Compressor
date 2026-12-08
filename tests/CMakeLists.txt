@@ -54,6 +54,8 @@ set(TL_TEST_SOURCES
     BandModelTests.cpp
     M3aCorrectionTests.cpp
     M3aCorrectionPluginTests.cpp
+    M3aRound2Tests.cpp
+    M3aLifecyclePluginTests.cpp
     M3aRenderKit.cpp
     ModelUiTests.cpp)
 

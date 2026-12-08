@@ -20,6 +20,40 @@ The section "Review corrections" below covers the round after the independent re
 (candidate 8d3eab3). Its code candidate is 574472d; the results further down were recorded at
 619daac and are kept as they were, with a pointer where the corrections changed a status.
 
+## Round 2 (8 Dec): installer transactions, Opto Range restore, switch lifecycle (C7 to C10)
+
+Round 2 brief: Sean, 8 Dec 04:04 UTC (C7 to C12). Baseline for the round: code candidate a6f79be.
+Contracts for C8 and C9 were written into SPEC.md §10.1 and §10.2 before any test ran; the tests ran
+on a6f79be first (`evidence/round2_old_a6f79be.txt`), then the fixes went in. §10.3 records the
+results and every amendment made after the first run. Code candidate for round 2: 2c233c3.
+
+| Item | a6f79be (before) | 2c233c3 (after) | Status |
+|---|---|---|---|
+| C7 install/rollback failure-injection harness (23 cases) | 2 pass, 20 fail, 1 skipped (`installer_c7_old_scripts.txt`) | 23 pass (`installer_c7_tests.txt`) | PASS on Linux with stub macOS tools; NOT RUN on a Mac |
+| C8.1 short Range dip under audio, worst step of G (48 kHz) | 9.750 dB (bound 0.044) | 0.025 dB | PASS, all four rates |
+| C8.2 restore in silence then −20 dB: step / G = model at 21 ms / charge kept | 9.749 dB / yes / 98.2 % | 0.025 dB / yes / 98.2 % | PASS |
+| C8.2 "G at 21 ms > fresh core + 3 dB" | 2.95 dB above | 2.95 dB above (unchanged) | FAIL on record: threshold set before measuring, not relaxed; reported non-failing check |
+| C8.3 Range 24/6 alternating in recovery, worst step | 3.77 dB | 0.019 dB | PASS |
+| C8.4 Range triangle set every sample, worst step | 0.043 dB | 0.005 dB | PASS (passed before too) |
+| C8.6 negative control (old instant exposure) | n/a | 9.75 dB, exceeds the bound | behaves as intended |
+| C8.7 band, 4 rates × blocks 1/37/128/512 | fails every case (about 9.7 dB) | passes every case | PASS |
+| C9 core isolation: switch into a Range lowered in the same block | FET 12.2–15 dB, Opto 12.0–12.6 dB in one sample | 0.003–0.014 dB | defect D-C9a confirmed, fixed |
+| C9 band matrix, 800 cases (10 pairs × L1–L5 × 4 rates × 4 blocks) | 448 fail I3 | 800 pass; 253 of them pass only by the I3b replay (destination's own ballistics) | PASS with the disclosed §10.3 amendment |
+| C9 negative control: fix removed, same matrix | | 241 fail, all L2/L3/L4 into FET or Opto | the replay does not hide the defect |
+| Full suite | 284 | 291 of 291 | PASS (`ctest`, Linux) |
+| Legacy fingerprints vs 478c7fa | equal | equal | PASS |
+| Listening kit re-render, audio data | | 42 of 42 identical to the stored kit | PASS (`round2_listening_kit_identity.txt`) |
+| CPU, paired rounds, Opto colour 50 % / Precision (median) | 1.967x | 1.973x and 1.979x (two runs; single rounds to 2.03x) | FAIL kept on record; budget unchanged; Mac Studio pending (`bench_round2.txt`) |
+
+The INVALID result of the original FET attack test 6 and the Opto CPU FAIL stay on record.
+
+Evidence files: `round2_old_a6f79be.txt`, `round2_c9_fixed.txt`, `round2_c9_negative_control_no_fix.txt`,
+`round2_listening_kit_identity.txt`, `bench_round2.txt`, `installer_c7_tests.txt`,
+`installer_c7_old_scripts.txt`.
+
+Not run here: ASan/UBSan locally (the CI job `linux-x64-asan-ubsan` runs them), anything on macOS
+hardware, the scripts under macOS bash 3.2 with real codesign, ditto, auval and sudo.
+
 ## Review corrections (8 Dec)
 
 Independent review: done by Sean in ChatGPT on candidate 8d3eab3 (`Tone_Legion_M3A_Independent_Review.md`),

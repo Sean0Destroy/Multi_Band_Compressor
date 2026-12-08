@@ -1,0 +1,4 @@
+#!/bin/bash
+# no DAW running unless STUB_PGREP_DAW is set
+if [ -n "${STUB_PGREP_DAW:-}" ]; then echo 4242; exit 0; fi
+exit 1
