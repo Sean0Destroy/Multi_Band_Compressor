@@ -10,6 +10,21 @@ transactions, Opto Range restore, model switch and Range lifecycle, validation) 
 PENDING and is what this packet is for. This packet was prepared by Claude (Opus 5.5); the earlier
 same-family review (a second Claude Opus 5.5 session) does not count as independent approval.
 
+## Integrated candidate (round 2)
+
+The same DSP merged with the Soft Glass UI on branch `integration/m3a-soft-glass-round2` (separate
+draft PR; PR 22 and PR 23 left as they are). Inputs: PR 23 head 5a8f0c9 (code 2c233c3), PR 22
+reviewed at 40cdcfe, head 1e86645 merged in, base 478c7fa. Diff for the UI side:
+`git diff origin/claude/happy-hamilton-sjg1nb...integration/m3a-soft-glass-round2 -- source/ui tests`.
+Record: `docs/ui/INTEGRATION_M3A.md` (conflict resolutions, what is bound to what, per-model control
+table, tests, screenshots, gaps). Extra questions for this candidate:
+
+1. Are the card drop-down and the inspector switch both real attachments to the same `bN_model`,
+   with no path that writes the parameter outside a gesture (undo, automation)?
+2. Could opening, closing or resizing the editor change audio (the bit-identity test renders with
+   and without an editor open)?
+3. Does any greyed control still reach the DSP of a model that ignores it?
+
 ## What to review
 
 | Item | Value |

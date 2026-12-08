@@ -85,7 +85,7 @@ outside the cyan selection outline, `TlLookAndFeel::drawSegmentCellBackground`, 
 
 ## 5. Tests
 
-New `tests/ModelUiTests.cpp`, 12 cases, all through real bindings: card pick → parameter → panel
+New `tests/ModelUiTests.cpp`, 11 cases, all through real bindings: card pick → parameter → panel
 (each model); inspector click → parameter → card; host automation; state recall and close/reopen;
 user preset save/recall (temporary directory); undo/redo of model changes; ignored controls greyed
 with reasons and values unchanged after FET → Opto → Precision; eight bands with mixed models;
@@ -102,9 +102,10 @@ model static curve and routing (the focus-ring case was dropped for PR 22's own 
 | `tl_tests "[m3a]"` | PASS 25 cases |
 | `tl_tests "[.screenshot]"` | PASS 2 cases (37 PR 22 captures + 13 integration captures) |
 
-Round 2 (after merging c50cf7a, Linux x64, GCC 13, Release): `ctest -j4` PASS 330 / 330
-(`evidence/integration_ctest.txt` in the channel folder), legacy fingerprints equal to 478c7fa,
-screenshots re-captured from this build.
+Round 2 (after merging c50cf7a and PR 22 head 1e86645, Linux x64, GCC 13, Release): `ctest -j4`
+PASS 330 / 330 (`evidence/integration_ctest.txt` in the channel folder), legacy fingerprints equal
+to 478c7fa, screenshots re-captured from this build. `tests/EditorTests.cpp` from 1e86645 merged as
+a union: PR 22's two focus cases and this branch's integration-screenshot case all present.
 
 ## 6. Screenshots
 
