@@ -50,6 +50,10 @@ failing gate: three fix attempts, then diagnosis and a written decision. Attempt
 | C6 install and rollback scripts | Claude | C0 | `docs/dsp/m3-analog/scripts/` | done (ac6e757), dry run on Linux with stub tools; not run on a Mac | 1 | `evidence/installer_dryrun.txt` |
 | C7 macOS saved-state check (CI) | Claude | C3 | `tests/M3aCorrectionPluginTests.cpp`, SPEC §9.3 | done (a6f79be): pre-existing 1-ulp default threshold load on macOS, test amended with disclosure, product code unchanged | 2 (diagnose, amend) | EVIDENCE.md "Separate finding" |
 | Codex review of the corrected candidate | Sean (runs Codex) | C1–C6 | | PENDING | | REVIEW.md |
+| R2-C7 installer transactions (absolute paths, verified backup manifests v2, journal, interruption restore, guarded removal) | Claude | round 2 brief | `docs/dsp/m3-analog/scripts/` | done (5349908); Linux harness 23/23, not run on a Mac | 1 | `evidence/installer_c7_*` |
+| R2-C8 Opto Range restore continuity | Claude | SPEC §10.1 | `AnalogModels.h`, `tests/M3aRound2Tests.cpp` | done (2c233c3) | 1 | `evidence/round2_*` |
+| R2-C9 model switch and Range lifecycle | Claude | SPEC §10.2 | `AnalogModels.h`, `DynamicsCore.cpp`, `tests/M3aLifecyclePluginTests.cpp` | done (2c233c3); I3b replay added after the first run (§10.3) | 3 (replay sign for Up, same-block events, harness sort order) | same |
+| R2-C10 validation | Claude | R2-C8, R2-C9 | | done on Linux; CI per REVIEW.md | 1 | EVIDENCE.md "Round 2" |
 
 Corrections round: one Claude Opus 5.5 thread session, no sub-agents (DynamicsCore and
 AnalogModels were edited by one session only), one build directory. Context use: unknown (not
