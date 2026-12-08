@@ -91,16 +91,16 @@ void drawWell (juce::Graphics& g, juce::Rectangle<float> r)
     g.drawRoundedRectangle (r.reduced (0.5f), radiusWell, 1.0f);
 }
 
-juce::ColourGradient moduleGradient (juce::Rectangle<float> r)
+juce::ColourGradient moduleGradient (juce::Rectangle<float> r, juce::Colour base)
 {
-    return juce::ColourGradient (surface.brighter (0.06f), r.getX(), r.getY(), surface.darker (0.10f), r.getX(), r.getBottom(), false);
+    return juce::ColourGradient (base.brighter (0.06f), r.getX(), r.getY(), base.darker (0.10f), r.getX(), r.getBottom(), false);
 }
 
-void drawModule (juce::Graphics& g, juce::Rectangle<float> r)
+void drawModule (juce::Graphics& g, juce::Rectangle<float> r, juce::Colour base)
 {
     juce::Path shape;
     shape.addRoundedRectangle (r, radiusModule);
-    g.setGradientFill (moduleGradient (r));
+    g.setGradientFill (moduleGradient (r, base));
     g.fillPath (shape);
 
     // A lit top edge: the card catches light from above.

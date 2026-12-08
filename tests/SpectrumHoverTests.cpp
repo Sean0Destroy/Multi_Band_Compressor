@@ -892,3 +892,114 @@ TEST_CASE ("Spectrum hover: handles beside the peak force the old fallback; no o
     }
     CHECK (v.getNumChildComponents() == 0);
 }
+
+// While a band is pointed at, its read-out is drawn along the top of the plot. The peak call-out
+// must keep clear of that read-out or be suppressed. Production path: a real mouseMove onto the
+// band's body (which sets the hover hit and shows the read-out) and the injected dwell clock.
+TEST_CASE ("Spectrum hover: the call-out avoids a visible band read-out", "[ui][spectrum][hover]")
+{
+    HoverRig r;
+    auto& v = r.view();
+    r.proc.getBandSlots().createBand();
+    const auto setPlain = [&] (const char* suffix, float value)
+    {
+        auto* prm = r.proc.getState().getParameter (schema::bandParamId (1, suffix));
+        REQUIRE (prm != nullptr);
+        prm->setValueNotifyingHost (prm->convertTo0to1 (value));
+    };
+    setPlain (schema::band::fHi, 9000.0f);
+    setPlain (schema::band::fLo, 1500.0f);
+    setPlain (schema::band::fHi, 9000.0f);
+    r.editor->refreshFromProcessor();
+
+    // A full-scale tone puts the peak at the very top of the plot, right under where the read-out goes.
+    constexpr double tone = 3000.0;
+    r.feed ({ { tone, 1.0 } });
+    const auto p = r.at (tone, v.plotBounds().getHeight() * 0.1f);
+    REQUIRE (v.hitTestAt (p).slot == 1);
+    REQUIRE (v.hitTestAt (p).part == ui::SpectrumView::Part::Body);   // the body, not a handle
+
+    // Without a read-out (hoverAt alone does not set the hover hit), the call-out takes its
+    // preferred placement...
+    v.hoverAt (p);
+    r.nowMs += 1000.0;
+    v.updatePeakHover();
+    REQUIRE (v.isPeakCalloutVisible());
+    REQUIRE (v.getBandReadoutBounds().isEmpty());
+    const auto unobstructed = v.getPeakCalloutBounds();
+    v.hoverExit();
+
+    // ...then the real pointer path: moving onto the band shows its read-out.
+    v.mouseMove (juce::MouseEvent (juce::Desktop::getInstance().getMainMouseSource(), p, {}, 0.0f, 0.0f, 0.0f, 0.0f, 0.0f,
+                                   &v, &v, juce::Time::getCurrentTime(), p, juce::Time::getCurrentTime(), 0, false));
+    const auto readout = v.getBandReadoutBounds();
+    INFO ("read-out " << readout.toString() << ", unobstructed call-out " << unobstructed.toString());
+    REQUIRE_FALSE (readout.isEmpty());
+    // The scenario is meaningful: the placement used without the read-out would cover it.
+    REQUIRE (unobstructed.intersects (readout));
+
+    r.nowMs += 1000.0;
+    v.updatePeakHover();
+    REQUIRE ((v.isPeakCalloutVisible() || v.isPeakCalloutSuppressed()));   // the dwell completed
+    if (v.isPeakCalloutVisible())
+    {
+        const auto b = v.getPeakCalloutBounds();
+        INFO ("call-out " << b.toString());
+        CHECK_FALSE (b.intersects (readout));
+        CHECK (v.plotBounds().contains (b));
+    }
+    else
+    {
+        CHECK (v.getPeakCalloutBounds().isEmpty());
+    }
+    CHECK (v.getNumChildComponents() == 0);
+}
+
+// The display trace (the path paint() and the peak finder use) is a weighted power average of the
+// analyzer bins. Where every bin holds the same level it must read exactly that level, at every
+// column: through the low-frequency region where the window is held at its +-1.5-bin minimum, across
+// the boundary where the proportional window takes over, and up to 20 kHz. A unit impulse at the
+// window's centre gives a perfectly flat magnitude spectrum, through the real analyzer.
+TEST_CASE ("Spectrum display trace: constant bin levels read constant, through the minimum-window boundary", "[ui][spectrum]")
+{
+    HoverRig r;
+    auto& v = r.view();
+    auto& a = v.outputAnalyzerForTesting();
+
+    for (double fs : { 44100.0, 48000.0, 96000.0 })
+    {
+        INFO ("fs " << fs);
+        a.setSampleRate (fs);
+        a.reset();
+        std::vector<float> block ((size_t) 1 << analysis::SpectrumAnalyzer::order, 0.0f);
+        block[block.size() / 2] = 1.0f;
+        a.push (block.data(), (int) block.size());
+        a.compute (1000.0f);
+
+        // The input really is constant per bin (otherwise the test would prove nothing).
+        const float level = a.binLevelDb (1);
+        REQUIRE (level > analysis::SpectrumAnalyzer::floorDb + 20.0f);
+        for (int b = 1; b < a.numBins(); ++b)
+            REQUIRE (std::abs (a.binLevelDb (b) - level) < 1.0e-3f);
+
+        std::vector<float> trace;
+        v.fillDisplayTraceForTesting (trace);
+        const auto plot = v.plotBounds();
+        REQUIRE (trace.size() == (size_t) std::floor (plot.getWidth() / ui::SpectrumView::traceStepPixels) + 1);
+
+        // The minimum window (+-1.5 bins) holds below this frequency; the proportional one (+-11.5 %) above.
+        const double binHz = a.binFrequency (1);
+        const double boundaryHz = 1.5 * binHz / 0.1155;
+        int below = 0, above = 0;
+        for (size_t i = 0; i < trace.size(); ++i)
+        {
+            const double f = v.frequencyForX (plot.getX() + (float) i * ui::SpectrumView::traceStepPixels);
+            INFO ("column " << i << " at " << f << " Hz (boundary " << boundaryHz << " Hz)");
+            CHECK (std::abs (trace[i] - level) < 0.01f);
+            (f < boundaryHz ? below : above)++;
+        }
+        // Both regimes were exercised, including the columns next to the boundary.
+        CHECK (below >= 10);
+        CHECK (above >= 10);
+    }
+}

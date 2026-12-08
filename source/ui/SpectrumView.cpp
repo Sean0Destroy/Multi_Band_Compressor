@@ -10,9 +10,9 @@ namespace tl::ui
 namespace
 {
 constexpr float kLeftInset = 36.0f, kRightInset = 36.0f, kTopInset = 6.0f, kBottomInset = 18.0f;
-constexpr float kTraceStepPixels = 2.0f;   // one analyzer-trace value per this many px
+constexpr float kTraceStepPixels = SpectrumView::traceStepPixels;
 constexpr float kCurveStepPixels = 2.0f;   // the shared curve and every band curve use the same columns
-constexpr float kReadoutHeight = 15.0f, kReadoutLeft = 150.0f;   // the band read-out strip, inside the plot's top headroom
+constexpr float kReadoutHeight = 15.0f, kReadoutLeft = 150.0f, kReadoutChip = 8.0f, kReadoutGap = 8.0f;   // the band read-out strip, inside the plot's top headroom
 
 // Linear gain of a band at `db` through its mix (what the engine applies with that much gain).
 double blendGain (double db, double mix) noexcept
@@ -604,7 +604,7 @@ void SpectrumView::paint (juce::Graphics& g)
         // The module's surface, only in the four margins around the plot (the plot covers the
         // rest): the same vertical gradient as theme::drawModule, whose lit top edge and border
         // lie outside this view. Plain rectangles keep the 30 Hz repaint cheap.
-        g.setGradientFill (theme::moduleGradient (module));
+        g.setGradientFill (theme::moduleGradient (module, theme::analyzerSurface));
         const auto inner = local.getIntersection (module.reduced (1.0f));
         g.fillRect (inner.withBottom (plot.getY() - 1.0f));
         g.fillRect (inner.withTop (plot.getBottom() + 1.0f));
@@ -749,8 +749,8 @@ void SpectrumView::drawSpectrum (juce::Graphics& g, juce::Rectangle<float> plot,
         // trace down, brighter for its first stretch, fainter to the floor. Solid axis-aligned
         // rectangles (a gradient fill per hairline measured ~6x the instructions; a stroked path
         // more still).
-        const float nearDepth = plot.getHeight() * 0.35f;
-        const auto nearInk = colour.withAlpha (0.09f), farInk = colour.withAlpha (0.035f);
+        const float nearDepth = plot.getHeight() * 0.22f;
+        const auto nearInk = colour.withAlpha (0.055f), farInk = colour.withAlpha (0.014f);
         for (float x = plot.getX() + 1.5f; x < plot.getRight(); x += 3.0f)
         {
             const float pos = (x - plot.getX()) / kTraceStepPixels;
@@ -935,12 +935,12 @@ void SpectrumView::drawHandles (juce::Graphics& g) const
     }
 }
 
-void SpectrumView::drawReadout (juce::Graphics& g, juce::Rectangle<float> plot) const
+std::optional<SpectrumView::ReadoutLayout> SpectrumView::bandReadoutLayout (juce::Rectangle<float> plot) const
 {
     const Hit h = dragActive && dragHit.slot != 0 ? dragHit : hover;
-    if (h.slot == 0) return;
+    if (h.slot == 0) return std::nullopt;
     const auto& b = bandsShown[(size_t) h.slot - 1];
-    if (! b.used) return;
+    if (! b.used) return std::nullopt;
 
     const auto signedDb = [] (double v) { return (v > 0.05 ? "+" : "") + juce::String (std::abs (v) < 0.05 ? 0.0 : v, 1) + " dB"; };
     const double octaves = std::log2 (juce::jmax (b.filterLo, b.filterHi) / juce::jmax (1.0e-3, juce::jmin (b.filterLo, b.filterHi)));
@@ -955,41 +955,57 @@ void SpectrumView::drawReadout (juce::Graphics& g, juce::Rectangle<float> plot) 
             : (b.dynamicsDb > 0.0 ? juce::String ("Up ") : juce::String ("Down ")) + juce::String (std::abs (b.dynamicsDb), 1) + " dB"
     };
 
+    ReadoutLayout l;
+    l.slot = h.slot;
+    const auto colour = theme::slotColour (h.slot);
+    const juce::String sep = juce::String::fromUTF8 ("  \xc2\xb7  ");
+    for (int i = 0; i < lines.size(); ++i)
+    {
+        if (i > 0) l.pieces.push_back ({ sep, theme::textLow });
+        const bool hot = (i == 1 && (h.part == Part::Body || h.part == Part::LowEdge || h.part == Part::HighEdge))
+                      || (i == 3 && h.part == Part::Dot) || (i == 4 && h.part == Part::Arrow);
+        l.pieces.push_back ({ lines[i], i == 0 ? theme::textHi : hot ? colour : theme::textMid });
+    }
+
     // One line along the top of the plot (the +18..+12 dB headroom, where band curves rarely go),
     // right-aligned on a backing, so it stays off the band being edited.
     const auto font = theme::mono (11.0f);
-    const auto colour = theme::slotColour (h.slot);
-    const juce::String sep = juce::String::fromUTF8 ("  \xc2\xb7  ");
-    struct Piece { juce::String text; juce::Colour colour; };
-    std::vector<Piece> pieces;
-    for (int i = 0; i < lines.size(); ++i)
-    {
-        if (i > 0) pieces.push_back ({ sep, theme::textLow });
-        const bool hot = (i == 1 && (h.part == Part::Body || h.part == Part::LowEdge || h.part == Part::HighEdge))
-                      || (i == 3 && h.part == Part::Dot) || (i == 4 && h.part == Part::Arrow);
-        pieces.push_back ({ lines[i], i == 0 ? theme::textHi : hot ? colour : theme::textMid });
-    }
-
     float total = 0.0f;
-    for (auto& piece : pieces) total += theme::textWidth (font, piece.text);
-    const float chip = 8.0f, gap = 8.0f, height = kReadoutHeight;
-    const float right = plot.getRight() - 6.0f;
-    const float left = juce::jmax (plot.getX() + kReadoutLeft, right - total - chip - gap);
-    const float top = plot.getY() + 3.0f;
-    g.setColour (theme::plotBackground.withAlpha (0.8f));
-    g.fillRoundedRectangle (juce::Rectangle<float> (left - 6.0f, top - 1.0f, right - left + 12.0f, height + 2.0f), 3.0f);
+    for (auto& piece : l.pieces) total += theme::textWidth (font, piece.text);
+    l.right = plot.getRight() - 6.0f;
+    l.left = juce::jmax (plot.getX() + kReadoutLeft, l.right - total - kReadoutChip - kReadoutGap);
+    l.top = plot.getY() + 3.0f;
+    l.backing = juce::Rectangle<float> (l.left - 6.0f, l.top - 1.0f, l.right - l.left + 12.0f, kReadoutHeight + 2.0f);
+    return l;
+}
 
-    g.setColour (colour);
-    g.fillRect (juce::Rectangle<float> (left, top + (height - chip) / 2.0f, chip, chip));
+juce::Rectangle<float> SpectrumView::getBandReadoutBounds() const
+{
+    const auto l = bandReadoutLayout (plotBounds());
+    return l.has_value() ? l->backing : juce::Rectangle<float>();
+}
+
+void SpectrumView::drawReadout (juce::Graphics& g, juce::Rectangle<float> plot) const
+{
+    const auto l = bandReadoutLayout (plot);
+    if (! l.has_value()) return;
+
+    const auto font = theme::mono (11.0f);
+    const float height = kReadoutHeight;
+    g.setColour (theme::plotBackground.withAlpha (0.8f));
+    g.fillRoundedRectangle (l->backing, 3.0f);
+
+    g.setColour (theme::slotColour (l->slot));
+    g.fillRect (juce::Rectangle<float> (l->left, l->top + (height - kReadoutChip) / 2.0f, kReadoutChip, kReadoutChip));
 
     g.setFont (font);
-    float x = left + chip + gap;
-    for (auto& piece : pieces)
+    float x = l->left + kReadoutChip + kReadoutGap;
+    for (auto& piece : l->pieces)
     {
         const float pw = theme::textWidth (font, piece.text);
-        if (x + pw > right + 0.5f) break;
+        if (x + pw > l->right + 0.5f) break;
         g.setColour (piece.colour);
-        g.drawText (piece.text, juce::Rectangle<float> (x, top, pw + 1.0f, height), juce::Justification::centredLeft, false);
+        g.drawText (piece.text, juce::Rectangle<float> (x, l->top, pw + 1.0f, height), juce::Justification::centredLeft, false);
         x += pw;
     }
 }
@@ -1193,11 +1209,12 @@ bool SpectrumView::layoutCallout (juce::Rectangle<float> plot, float peakX, floa
                       .getUnion (juce::Rectangle<float> (l.end.x, l.end.y, 0.0f, 0.0f).expanded (0.5f));
         return l;
     };
-    const Hit shownHit = dragActive && dragHit.slot != 0 ? dragHit : hover;
-    const auto readoutStrip = juce::Rectangle<float> (plot.getX() + kReadoutLeft - 6.0f, plot.getY(), plot.getWidth() - kReadoutLeft + 6.0f, kReadoutHeight + 5.0f);
+    // The band read-out, when one is up: the same layout drawReadout paints, with a margin.
+    const auto readout = bandReadoutLayout (plot);
+    const auto readoutArea = readout.has_value() ? readout->backing.expanded (3.0f) : juce::Rectangle<float>();
     const auto collides = [&] (const Layout& l)
     {
-        if (shownHit.slot != 0 && l.all.intersects (readoutStrip))   // the band read-out is up
+        if (! readoutArea.isEmpty() && l.all.intersects (readoutArea))
             return true;
         for (int slot = 1; slot <= schema::kActiveSlots; ++slot)
         {

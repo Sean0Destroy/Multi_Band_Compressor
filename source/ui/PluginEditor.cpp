@@ -168,6 +168,7 @@ PluginEditor::PluginEditor (PluginProcessor& p)
 
     viewTabs.setComponentID ("action_displayView");
     viewTabs.setItems ({ "Spectrum", "Dynamics", "Sidechain" });
+    viewTabs.setOutlinedSelection (true);   // the analyzer's tabs: outlined, as the reference
     viewTabs.setTitle ("Display");
     {
         const char* ids[] { "action_viewSpectrum", "action_viewDynamics", "action_viewSidechain" };
@@ -703,7 +704,8 @@ void PluginEditor::paintContent (juce::Graphics& g)
     if (! displayBounds.isEmpty())
     {
         // No rule under the tabs: the analyzer plot itself is the only frame inside the module.
-        theme::drawModule (g, displayBounds.toFloat());
+        // The analyzer's module is a darker surface than the other modules (scoped style).
+        theme::drawModule (g, displayBounds.toFloat(), theme::analyzerSurface);
     }
 
     // The master strip and the lines between its sections.

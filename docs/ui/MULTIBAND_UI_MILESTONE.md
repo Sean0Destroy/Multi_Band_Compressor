@@ -140,7 +140,7 @@ Screenshots are component snapshots rendered on Linux by `TL_SCREENSHOT_DIR=… 
 | `tl_tests "[ui],[undo]"` | PASS 60 cases (12 new hover cases, view, model, preset-centring cases) |
 | `tl_tests "[.screenshot]"` | PASS, 24 PNGs |
 | Audio bit-identity with the editor open (existing test) | PASS (part of ctest) |
-| macOS, Windows, AU, VST3 in a DAW, Cubase | NOT RUN (no such host here) |
+| Local runs: Linux only. macOS / Windows / AU: see §8 for CI (validator tools, not DAW). VST3 in a DAW, Cubase | NOT RUN, pending |
 
 ### Paint cost (`tl_tests "[.perf]"`, software renderer, median of 40 paints, 8 bands, two runs each)
 
@@ -165,7 +165,7 @@ through the real processor at 48 kHz.
 - Integration prerequisites still open: a per-band compressor `model` parameter with FET Classic and
   Opto Leveler DSP (then enable the switch cells and turn the card tag into a bound choice); a
   sidechain analyzer tap if a sidechain spectrum is wanted.
-- Known cosmetic limit: at the minimum width the Stereo Mode / Direction captions touch.
+- The Stereo Mode / Direction caption collision was fixed in the UI finishing pass (§8).
 
 ## 7. Visualizer correction (V0–V2, owner correction of PR #22)
 
@@ -292,8 +292,9 @@ Same model family, no Codex review. The reviewer read the diff `862e14c..HEAD` a
 - Fixed: the crowded-layout guard could pass with zero overlap checks; it now requires at least one
   shown call-out (15 in the run).
 - Fixed: two mangled comments.
-- Fixed: the call-out repainted the whole view on every tick while visible; it now repaints only the
-  old and new call-out area, and only when the call-out changed.
+- Fixed: removed the hover's redundant full-view repaint request on every update while a call-out
+  was visible; the hover now requests a repaint of the old and new call-out area only, and only when
+  the call-out changed. (The analyzer's own 30 Hz refresh repaint is unchanged.)
 - Noted, not changed: the display trace is a wide average at high frequencies, so a pure tone there
   reads below its bin level and the 6 dB prominence test runs on that smoothed trace. This was already
   true of the former box average; the read-out frequency comes from the bins.
@@ -307,6 +308,41 @@ Same model family, no Codex review. The reviewer read the diff `862e14c..HEAD` a
 | `build/tests/tl_tests "[ui],[undo]"` | PASS 68 cases |
 | `build/tests/tl_tests "[spectrum]"` | PASS 24 cases |
 | `TL_SCREENSHOT_DIR=… build/tests/tl_tests "[.screenshot]"` | PASS, 29 PNGs |
-| macOS, Windows, AU, any DAW (Cubase included) | NOT RUN (no such host here) |
+| Local runs | Linux x64 only (this container). macOS / Windows results are from CI, see §8 |
+| Any DAW (Cubase included) | NOT RUN, pending |
 
 Visual acceptance: pending the owner. Nothing here claims the approved appearance is implemented.
+
+## 8. UI finishing pass (F1) and corrected validation record
+
+Base `a79e97d`. One short task, implemented directly by the orchestrator (no delegation); file
+ownership: `source/ui/{BandInspector.cpp, Controls.{h,cpp}, PluginEditor.cpp, SpectrumView.{h,cpp}, Theme.{h,cpp}}`,
+`tests/{EditorTests,SpectrumHoverTests}.cpp`, `docs/ui/`. Resource use: not observable for the orchestrator
+(unknown). No enforceable token cap exists in this environment; allowances in earlier sections were
+targets, not limits.
+
+| Item | Change | Check |
+|---|---|---|
+| Stereo Mode / Direction captions | `BandInspector::layoutRow`: two adjacent drop-downs get at least a 16 px gap (counted when the row is squeezed). The old gap was 4 px at the minimum AND the default size. | New test "Inspector: Stereo Mode and Direction captions stay apart at every size" (gap >= 12, both inside the inspector, captions drawn whole); fails on `a79e97d` (4 >= 12). Captures `music_editor_min_size.png`, `music_editor_default_size.png`. |
+| Texture | near segment 22 % of the plot height at alpha 0.055 (was 35 %, 0.09); far segment alpha 0.014 (was 0.035) | captures |
+| Analyzer surface | `theme::analyzerSurface` (`#0d2438`) for the display module only (`drawModule` / `moduleGradient` take a base colour; the default stays `surface`) | pixels ~`#0c2234`–`#182a3f` (reference ~`#072840`) |
+| Analyzer tabs | `Segment::setOutlinedSelection` sets a `style::outlined` cell property: lit cell = cyan outline on a dark tint, cyan text. Only the view tabs use it; every other switch keeps the filled pill. | captures |
+| Read-out avoidance | `drawReadout`'s layout moved into `bandReadoutLayout`, used by drawing, by the call-out collision (the real backing, not a conservative strip) and by `getBandReadoutBounds()` | New test "the call-out avoids a visible band read-out": real `mouseMove` onto the band body; the read-out-free placement is shown to cover the read-out; with it the call-out is clear (or suppressed). Fails with the collision removed. Captures `readout_avoid_*`. |
+| Smoothing calibration | `fillDisplayTraceForTesting` calls the production `fillTrace` | New test "Spectrum display trace: constant bin levels read constant, through the minimum-window boundary": unit impulse -> flat bins through the real analyzer at 44.1/48/96 kHz; every column within 0.01 dB, >= 10 columns each side of the +-1.5-bin boundary. Fails if the minimum window is removed (low columns read 60 dB low). |
+
+Spectrum, band-response geometry and the 1000 ms hover are unchanged.
+`SpectrumView::paint` instructions (callgrind, same `[.perf]` case): 10.62 G (`a79e97d`: 10.61 G;
+`862e14c`: 11.65 G). These are snapshot paint instruction counts on Linux only; they are not DAW CPU
+load or frame rate.
+
+### Validation record (corrected)
+
+| Where | What ran | Result |
+|---|---|---|
+| Local, Linux x64 (this container, GCC Release) | VST3 + CLAP + `tl_tests` build; `ctest` 286; `[ui],[undo]` 71 cases; `[spectrum]` 26 cases; `[.screenshot]` | PASS (§8 head) |
+| GitHub Actions run 47958086588, for head `a79e97d` | tested the generated merge commit `3b357dc` (`a79e97d` merged into `main` `478c7fa`), not the branch head itself. Jobs `linux-x64`, `linux-x64-asan-ubsan` (ubuntu-24.04), `macos-arm64` (macos-15), `windows-x64` (windows-2022): configure, build all targets, `ctest`, pluginval VST3 strictness 10, clap-validator, auval (macOS) | all four jobs success |
+| CI for this pass's head | run on push (see the PR checks) | reported in the PR when finished |
+| Cubase / any DAW | — | NOT RUN, pending |
+| Owner visual acceptance | — | pending |
+
+CI evidence is validator-tool evidence (the workflow says so itself), not DAW compatibility.

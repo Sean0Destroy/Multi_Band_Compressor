@@ -121,7 +121,7 @@ void drawTracked (juce::Graphics&, const juce::String& text, juce::Rectangle<flo
 /** A recessed, rounded well with an inner shadow. */
 void drawWell (juce::Graphics&, juce::Rectangle<float>);
 /** A raised, rounded card with a lit top edge (strip, inspector panel, master strip). */
-void drawModule (juce::Graphics&, juce::Rectangle<float>);
+void drawModule (juce::Graphics&, juce::Rectangle<float>, juce::Colour base = surface);
 
 /** A band card: a module raised above the faceplate (lighter glass, soft drop shadow).
     `selected` adds the amber outline. */
@@ -131,8 +131,9 @@ void drawCard (juce::Graphics&, juce::Rectangle<float>, bool selected);
 void drawSlotChip (juce::Graphics&, juce::Rectangle<float>, int slot, float fontHeight);
 /** The faceplate behind everything: a navy gradient with two soft glows. */
 void drawBackdrop (juce::Graphics&, juce::Rectangle<float>);
-/** The fill gradient of a module (drawModule) spanning `r`. */
-juce::ColourGradient moduleGradient (juce::Rectangle<float> r);
+/** The fill gradient of a module (drawModule) spanning `r`, from `base` (default: surface). */
+juce::ColourGradient moduleGradient (juce::Rectangle<float> r, juce::Colour base);
+inline juce::ColourGradient moduleGradient (juce::Rectangle<float> r) { return moduleGradient (r, surface); }
 /** The Tone Legion Facet emblem, its 64-unit box mapped onto `box`. `wordWeight` uses the heavier
     strokes of the emblem that stands in for the O of the word mark. */
 void drawEmblem (juce::Graphics&, juce::Rectangle<float> box, bool wordWeight);
@@ -154,6 +155,7 @@ inline double contrastRatio (juce::Colour a, juce::Colour b) noexcept
 inline const juce::Colour spectrumIn      { 0xff7d74d6 };   // input trace: quiet indigo, under the output
 inline const juce::Colour spectrumAmber   { 0xfff0a948 };   // the selected band's region and edges
 inline const juce::Colour spectrumCallout { 0xffe4f0f8 };   // peak call-out text, leader and diamond
+inline const juce::Colour analyzerSurface { 0xff0d2438 };   // the analyzer's module: deep blue navy, close to the plot's depth
 inline const juce::Colour plotBackground  { 0xff0f1c2f };   // the analyzer plot: deep navy, darker than the module
 inline const juce::Colour spectrumFill    { 0xff22b4c2 };   // the output trace's fill: deeper teal than its edge
 // ---- end Spectrum (W1) ----

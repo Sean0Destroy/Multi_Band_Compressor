@@ -330,18 +330,26 @@ void BandInspector::layoutRow (juce::Rectangle<int> area, const std::vector<Cell
     const int n = (int) cells.size();
     const int gapsAtPreferred = (area.getWidth() - want) / juce::jmax (1, n - 1);
 
+    // Two drop-downs side by side need a clear break between their left-aligned captions
+    // ("STEREO MODE" / "DIRECTION" read as one phrase at the 4 px minimum gap).
+    constexpr int comboPairGap = 16;
+    const int gap = juce::jlimit (4, 18, gapsAtPreferred);
+    const auto gapAfter = [&] (size_t i) { return ! cells[i].knob && ! cells[i + 1].knob ? juce::jmax (gap, comboPairGap) : gap; };
+    int gaps = 0;
+    for (size_t i = 0; i + 1 < cells.size(); ++i) gaps += gapAfter (i);
+
     float squeeze = 1.0f;
-    int gap = juce::jlimit (4, 18, gapsAtPreferred);
-    if (want + gap * (n - 1) > area.getWidth())
-        squeeze = juce::jlimit (0.0f, 1.0f, (float) (area.getWidth() - gap * (n - 1) - minimum) / (float) juce::jmax (1, want - minimum));
+    if (want + gaps > area.getWidth())
+        squeeze = juce::jlimit (0.0f, 1.0f, (float) (area.getWidth() - gaps - minimum) / (float) juce::jmax (1, want - minimum));
 
     // Centred in the area when the row is narrower than it.
-    int total = gap * (n - 1);
+    int total = gaps;
     for (auto& c : cells) total += floorWidth (c) + juce::roundToInt (squeeze * (float) (preferred (c) - floorWidth (c)));
     int x = area.getX() + juce::jmax (0, (area.getWidth() - total) / 2);
 
-    for (auto& c : cells)
+    for (size_t i = 0; i < cells.size(); ++i)
     {
+        const auto& c = cells[i];
         const int w = floorWidth (c) + juce::roundToInt (squeeze * (float) (preferred (c) - floorWidth (c)));
         if (c.knob)
         {
@@ -359,7 +367,7 @@ void BandInspector::layoutRow (juce::Rectangle<int> area, const std::vector<Cell
                 column.removeFromTop (8);
             }
         }
-        x += w + gap;
+        x += w + (i + 1 < cells.size() ? gapAfter (i) : 0);
     }
 }
 

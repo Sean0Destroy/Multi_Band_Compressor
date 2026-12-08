@@ -2255,6 +2255,21 @@ TEST_CASE ("Editor screenshots", "[.screenshot]")
         r.editor->refreshFromProcessor();
         save (*r.editor, "music_default");
         save (r.editor->getSpectrum(), "music_default_spectrum_only");
+        // The whole editor at the default and the minimum window size, same state and signal.
+        r.editor->setSize (ui::PluginEditor::defaultWidth, ui::PluginEditor::defaultHeight);
+        r.editor->refreshFromProcessor();
+        save (*r.editor, "music_editor_default_size");
+        r.editor->setSize (ui::PluginEditor::minWidth, ui::PluginEditor::minHeight);
+        r.editor->refreshFromProcessor();
+        save (*r.editor, "music_editor_min_size");
+        r.editor->setSize (1360, 896);
+        for (int i = 0; i < 4; ++i)   // the analyzer again after the resizes (each refresh is a new frame)
+        {
+            juce::AudioBuffer<float> b (2, 2048);
+            for (int k = 0; k < 2048; ++k) { const float x = music.next(); b.setSample (0, k, x); b.setSample (1, k, x); }
+            renderer.render (b, nullptr, { 512 });
+            r.editor->refreshFromProcessor();
+        }
 
         // A visible peak read-out on this material: the pointer steps right from 40 Hz (8 px
         // steps, mid-height, never on a handle) and stays one second at each spot until the first
@@ -2284,6 +2299,63 @@ TEST_CASE ("Editor screenshots", "[.screenshot]")
                                   "Read-out " + juce::String (v.getPeakCalloutHz(), 2) + " Hz, call-out bounds "
                                   + v.getPeakCalloutBounds().toString() + "\n");
         }
+        v.hoverExit();
+        v.setClockForTesting ({});
+    }
+
+    // Read-out avoidance: the pointer on a band's body shows its read-out along the top of the
+    // plot; a peak right under it must not be labelled on top of it. The output analyzer is fed
+    // directly with a full-scale 3 kHz test tone at 48 kHz (no processor), one band 1.5-9 kHz.
+    // First the same hover without the read-out (the preferred placement), then with it.
+    {
+        Rig r;
+        REQUIRE (r.editor != nullptr);
+        r.proc.getBandSlots().createBand();
+        setPlain (r.proc, id (1, schema::band::fHi), 9000.0f);
+        setPlain (r.proc, id (1, schema::band::fLo), 1500.0f);
+        setPlain (r.proc, id (1, schema::band::fHi), 9000.0f);
+        r.editor->setSize (1360, 896);
+        r.editor->selectSlot (1);
+        r.editor->refreshFromProcessor();
+
+        auto& v = r.editor->getSpectrum();
+        auto& a = v.outputAnalyzerForTesting();
+        a.setSampleRate (48000.0);
+        a.reset();
+        std::vector<float> tone (8192);
+        for (size_t i = 0; i < tone.size(); ++i)
+            tone[i] = (float) std::sin (juce::MathConstants<double>::twoPi * 3000.0 * (double) i / 48000.0);
+        a.push (tone.data(), (int) tone.size());
+        a.compute (1000.0f);
+
+        double nowMs = 30000.0;
+        v.setClockForTesting ([&nowMs] { return nowMs; });
+        const juce::Point<float> p { v.xForFrequency (3000.0), v.plotBounds().getCentreY() + v.plotBounds().getHeight() * 0.1f };
+        v.hoverAt (p);
+        nowMs += 1000.0;
+        v.updatePeakHover();
+        CHECK (v.isPeakCalloutVisible());
+        save (v, "readout_avoid_0_no_readout_spectrum_only");
+        const auto unobstructed = v.getPeakCalloutBounds();
+        v.hoverExit();
+
+        v.mouseMove (juce::MouseEvent (juce::Desktop::getInstance().getMainMouseSource(), p, {}, 0.0f, 0.0f, 0.0f, 0.0f, 0.0f,
+                                       &v, &v, juce::Time::getCurrentTime(), p, juce::Time::getCurrentTime(), 0, false));
+        nowMs += 1000.0;
+        v.updatePeakHover();
+        const auto readout = v.getBandReadoutBounds();
+        CHECK_FALSE (readout.isEmpty());
+        CHECK (unobstructed.intersects (readout));
+        CHECK_FALSE (v.getPeakCalloutBounds().intersects (readout));
+        save (v, "readout_avoid_1_with_readout_spectrum_only");
+        save (*r.editor, "readout_avoid_1_with_readout");
+        juce::File (dir).getChildFile ("readout_avoid.txt")
+            .replaceWithText ("3 kHz full-scale test tone fed to the output analyzer at 48 kHz; band 1 = 1.5-9 kHz; pointer on the band body.\n"
+                              "Without read-out: call-out " + unobstructed.toString() + "\n"
+                              "Read-out backing: " + readout.toString() + "\n"
+                              "With read-out: visible=" + juce::String ((int) v.isPeakCalloutVisible())
+                              + " suppressed=" + juce::String ((int) v.isPeakCalloutSuppressed())
+                              + " call-out " + v.getPeakCalloutBounds().toString() + "\n");
         v.hoverExit();
         v.setClockForTesting ({});
     }
@@ -2336,5 +2408,55 @@ TEST_CASE ("Editor paint cost", "[.perf]")
         const double editorMs = median (*r.editor, r.editor->getLocalBounds(), scale);
         const double regionMs = median (*r.editor, spectrumArea, scale);
         std::printf ("paint cost at %.0fx: whole editor %.2f ms, spectrum repaint %.2f ms\n", (double) scale, editorMs, regionMs);
+    }
+}
+
+// The Band tab's secondary row ends with two drop-downs whose captions are left-aligned. At the
+// minimum width they used to get the 4 px minimum gap, so "STEREO MODE" and "DIRECTION" read as one
+// phrase. They must keep a clear break, fit their captions without truncation and stay inside the
+// inspector, at the minimum and the default size.
+TEST_CASE ("Inspector: Stereo Mode and Direction captions stay apart at every size", "[ui][editor][inspector]")
+{
+    Rig r;
+    REQUIRE (r.editor != nullptr);
+    r.proc.getBandSlots().createBand();
+    r.editor->refreshFromProcessor();
+    r.editor->selectSlot (1);
+
+    for (auto size : { juce::Point<int> (ui::PluginEditor::minWidth, ui::PluginEditor::minHeight),
+                       juce::Point<int> (ui::PluginEditor::defaultWidth, ui::PluginEditor::defaultHeight) })
+    {
+        INFO ("editor " << size.x << " x " << size.y);
+        r.editor->setSize (size.x, size.y);
+        r.editor->refreshFromProcessor();
+        auto& inspector = r.editor->getInspector();
+
+        auto* stereoBox = findById (*r.editor, id (1, schema::band::stereoMode));
+        auto* directionBox = findById (*r.editor, id (1, schema::band::dynDir));
+        REQUIRE (stereoBox != nullptr);
+        REQUIRE (directionBox != nullptr);
+        auto* stereo = stereoBox->getParentComponent();
+        auto* direction = directionBox->getParentComponent();
+        REQUIRE (dynamic_cast<ui::ParamCombo*> (stereo) != nullptr);
+        REQUIRE (dynamic_cast<ui::ParamCombo*> (direction) != nullptr);
+
+        const auto sb = inspector.getLocalArea (stereo, stereo->getLocalBounds());
+        const auto db = inspector.getLocalArea (direction, direction->getLocalBounds());
+        INFO ("stereo " << sb.toString() << ", direction " << db.toString());
+        CHECK (db.getX() - sb.getRight() >= 12);
+        CHECK (inspector.getLocalBounds().contains (sb));
+        CHECK (inspector.getLocalBounds().contains (db));
+
+        // Each caption is drawn whole (never cut to three letters), so with the gap above the two
+        // captions cannot touch: a caption never draws past its own bounds.
+        for (auto [combo, full] : { std::pair { stereo, juce::String ("STEREO MODE") }, std::pair { direction, juce::String ("DIRECTION") } })
+        {
+            ui::CaptionLabel* caption = nullptr;
+            for (auto* child : combo->getChildren())
+                if (auto* c = dynamic_cast<ui::CaptionLabel*> (child)) caption = c;
+            REQUIRE (caption != nullptr);
+            CHECK (caption->getDrawnText() == full);
+            CHECK (caption->getRight() <= combo->getWidth());
+        }
     }
 }

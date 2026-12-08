@@ -111,6 +111,14 @@ public:
     juce::Rectangle<float> getPeakCalloutBounds() const noexcept { return isPeakCalloutVisible() ? calloutBounds : juce::Rectangle<float>(); }
     /** Tests only: the output analyzer, to feed known signals without the audio FIFO. */
     analysis::SpectrumAnalyzer& outputAnalyzerForTesting() noexcept { return analyzerOut; }
+    /** The display trace of the output analyzer exactly as paint() computes it (one value in dB per
+        `traceStepPixels` column of plotBounds(), from its left edge). Read-only, for tests. */
+    void fillDisplayTraceForTesting (std::vector<float>& dbOut) const { fillTrace (analyzerOut, plotBounds(), dbOut); }
+    static constexpr float traceStepPixels = 2.0f;
+
+    /** The backing of the band read-out drawn along the top of the plot while a band is pointed at
+        or dragged; empty when none is shown. The peak call-out keeps clear of it. */
+    juce::Rectangle<float> getBandReadoutBounds() const;
     /** Band editing has priority: a pointer on a band's handles (dot, Range arrow, edges) never
         starts a peak dwell. Inside a band's body (its frequency range, away from the handles) peaks
         are read as anywhere else, as reference 02 shows (a peak inside the selected band); the
@@ -177,6 +185,15 @@ private:
     // so a band's curves always start and end on the shared curve.
     double withOthersDb (int slot, double hz, double gain) const;
     void drawReadout (juce::Graphics&, juce::Rectangle<float> plot) const;
+    struct ReadoutPiece { juce::String text; juce::Colour colour; };
+    struct ReadoutLayout
+    {
+        int slot = 0;
+        std::vector<ReadoutPiece> pieces;
+        float left = 0.0f, right = 0.0f, top = 0.0f;
+        juce::Rectangle<float> backing;
+    };
+    std::optional<ReadoutLayout> bandReadoutLayout (juce::Rectangle<float> plot) const;
     void drawGrid (juce::Graphics&, juce::Rectangle<float> plot) const;
     void drawSpectrum (juce::Graphics&, juce::Rectangle<float> plot, const analysis::SpectrumAnalyzer&, juce::Colour, bool fill) const;
     void drawBands (juce::Graphics&, juce::Rectangle<float> plot) const;
