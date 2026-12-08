@@ -79,7 +79,22 @@ void DynamicsCore::resetBandState (Band& b) noexcept
         b.onsetFast[c] = b.onsetSlow[c] = 0.0;
         b.fet[c].reset();
         b.opto[c].reset();
+        b.carryDb[c] = b.carryStep[c] = 0.0;
     }
+    b.carryLeft = 0;
+}
+
+float DynamicsCore::carryGain (const Band& b, int c) noexcept
+{
+    return (float) std::pow (10.0, b.carryDb[c] / 20.0);
+}
+
+void DynamicsCore::advanceCarry (Band& b) noexcept
+{
+    if (--b.carryLeft > 0)
+        for (int c = 0; c < kMaxChannels; ++c) b.carryDb[c] -= b.carryStep[c];
+    else
+        for (int c = 0; c < kMaxChannels; ++c) b.carryDb[c] = b.carryStep[c] = 0.0;
 }
 
 bool DynamicsCore::stateIsFinite (int band) const noexcept
@@ -259,16 +274,20 @@ double DynamicsCore::modelReductionDb (int band, int lane) const noexcept
 void DynamicsCore::switchModel (Band& b, BandModel to, float wasAdaptive, bool wasUp) noexcept
 {
     // The new model continues from the reduction each lane has reached, so the gain is continuous.
+    // Where it cannot (a Precision band set to Direction Up boosts; models only cut), the gain
+    // difference is carried on the wet gain and faded out (SPEC 9.2).
+    bool carry = false;
     for (int c = 0; c < kMaxChannels; ++c)
     {
         // From Precision: the reduction it last applied, which includes the adaptive-release floor.
-        // A Direction Up band was boosting, which no model can continue (models only cut): the new
-        // model starts neutral, the smaller of the two possible steps (SPEC section 7).
-        const double precisionApplied = wasUp ? 0.0
-                                              : std::max ((double) b.smoother[c].amountDb(), (double) wasAdaptive * b.slowAmount[c]);
+        // A Direction Up band was boosting, which no model can continue: the new model starts
+        // neutral and the boost is carried (below).
+        const double precisionAmount = std::max ((double) b.smoother[c].amountDb(), (double) wasAdaptive * b.slowAmount[c]);
         const double amount = std::max (0.0, b.model == BandModel::Precision
-                                                 ? precisionApplied
+                                                 ? (wasUp ? 0.0 : precisionAmount)
                                                  : (b.model == BandModel::FetClassic ? b.fet[c].reductionDb() : b.opto[c].reductionDb()));
+        // Compression gain in dB before the switch (makeup and mix are not affected by it).
+        const double before = b.model == BandModel::Precision ? (wasUp ? precisionAmount : -precisionAmount) : -amount;
         b.fet[c].reset();
         b.opto[c].reset();
         switch (to)
@@ -277,10 +296,24 @@ void DynamicsCore::switchModel (Band& b, BandModel to, float wasAdaptive, bool w
             case BandModel::OptoLeveler: b.opto[c].prime (amount); break;
             case BandModel::Precision:
             default:
-                b.smoother[c].prime (b.expandUp ? 0.0f : (float) amount);   // into Up: start neutral, as above
+                b.smoother[c].prime (b.expandUp ? 0.0f : (float) amount);   // into Up: start neutral, cut carried
                 b.slowAmount[c] = 0.0;           // the adaptive floor builds up again from here
                 break;
         }
+
+        const double after = (to == BandModel::Precision && b.expandUp) ? 0.0 : -amount;
+        b.carryDb[c] += before - after;     // adds to a carry still running from an earlier switch
+        carry = carry || std::abs (b.carryDb[c]) > 1.0e-9;
+    }
+    if (carry)
+    {
+        b.carryLeft = std::max (1, (int) std::lround (kDirectionCarrySeconds * fs));
+        for (int c = 0; c < kMaxChannels; ++c) b.carryStep[c] = b.carryDb[c] / b.carryLeft;
+    }
+    else
+    {
+        for (int c = 0; c < kMaxChannels; ++c) b.carryDb[c] = b.carryStep[c] = 0.0;
+        b.carryLeft = 0;
     }
     b.model = to;
 }
@@ -433,6 +466,8 @@ void DynamicsCore::computeChunk (const float* const* mainIn, int nCh,
             for (int c = 0; c < nCh; ++c) minGrGain[bi][c] = lowest;
             // The detector states are not advanced while overridden; they restart cleanly.
             for (int c = 0; c < nCh; ++c) { b.detState[c].reset(); b.smoother[c].reset(); b.fet[c].reset(); b.opto[c].reset(); }
+            for (int c = 0; c < kMaxChannels; ++c) b.carryDb[c] = b.carryStep[c] = 0.0;
+            b.carryLeft = 0;
             b.colourActive = false;
             continue;
         }
@@ -493,6 +528,7 @@ void DynamicsCore::computeChunk (const float* const* mainIn, int nCh,
                     }
 
                     const float a = activityBuffer[j];
+                    const bool carrying = b.carryLeft > 0;
                     for (int c = 0; c < nCh; ++c)
                     {
                         float amount = b.smoother[c].tick (gr[c]);
@@ -511,13 +547,15 @@ void DynamicsCore::computeChunk (const float* const* mainIn, int nCh,
                         // The meters and the overlap modes see the amount as a reduction in both
                         // directions; Up applies its mirror image (a gain of 1 / that).
                         const float gReduce = GrSmoother::gainFromAmount (amount);
-                        const float gComp = b.expandUp ? 1.0f / gReduce : gReduce;
+                        float gComp = b.expandUp ? 1.0f / gReduce : gReduce;
+                        if (carrying) gComp *= carryGain (b, c);
                         lowest[c] = std::min (lowest[c], 1.0f + a * (gReduce - 1.0f));
 
                         // Wet band = compression * makeup; band mix and activity scale the whole
                         // change. With makeup 0 dB and mix 100 % this is 1 + a (gComp - 1) exactly.
                         gainBuffer[bi][c][j] = 1.0f + (a * mixBuffer[j]) * (gComp * makeupBuffer[j] - 1.0f);
                     }
+                    if (carrying) advanceCarry (b);
                 }
                 i = end;
             }
@@ -579,6 +617,7 @@ void DynamicsCore::runModelChunk (Band& b, int bi, const float* const* det, int 
             }
 
             const float a = activityBuffer[j];
+            const bool carrying = b.carryLeft > 0;
             for (int c = 0; c < nCh; ++c)
             {
                 const double g = fet ? b.fet[c].tick ((double) level[c]) : b.opto[c].tick ((double) level[c]);
@@ -586,8 +625,10 @@ void DynamicsCore::runModelChunk (Band& b, int bi, const float* const* det, int 
                 amountBuffer[c][j] = amount;
                 const float gReduce = GrSmoother::gainFromAmount (amount);
                 lowest[c] = std::min (lowest[c], 1.0f + a * (gReduce - 1.0f));
-                gainBuffer[bi][c][j] = 1.0f + (a * mixBuffer[j]) * (gReduce * makeupBuffer[j] - 1.0f);
+                const float gComp = carrying ? gReduce * carryGain (b, c) : gReduce;
+                gainBuffer[bi][c][j] = 1.0f + (a * mixBuffer[j]) * (gComp * makeupBuffer[j] - 1.0f);
             }
+            if (carrying) advanceCarry (b);
         }
         i = end;
     }

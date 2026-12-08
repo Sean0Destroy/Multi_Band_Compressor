@@ -14,6 +14,7 @@
 namespace tl::dsp
 {
 inline constexpr double kSourceFadeSeconds = 0.005;   // main <-> external detector source crossfade
+inline constexpr double kDirectionCarrySeconds = 0.020; // model switch to/from Direction Up: gain carry fade (SPEC 9.2)
 
 // Timing character (see BandSettings).
 inline constexpr double kFreqReleaseReferenceHz = 1000.0;   // band centre at which the release is unchanged
@@ -193,6 +194,12 @@ private:
         BandModel colourModel = BandModel::Precision;     // curve in effect
         int colourZeroRun = 0;                             // samples with the colour amount exactly 0 (capped)
         bool colourActive = false;
+
+        // Direction carry (SPEC 9.2): a switch between a model and a Precision band set to
+        // Direction Up leaves a gain the new side cannot continue (models only cut). That gain
+        // difference is carried on the band's wet gain and faded out linearly in dB.
+        double carryDb[kMaxChannels] {}, carryStep[kMaxChannels] {};
+        int carryLeft = 0;
     };
 
     void switchModel (Band&, BandModel to, float wasAdaptive, bool wasUp) noexcept;
@@ -203,6 +210,9 @@ private:
     void updateCoefficients (Band&, bool force) noexcept;
     void updateActivityTarget (Band&) noexcept;
     static void resetBandState (Band&) noexcept;
+    /** Wet-gain factor of the direction carry for lane c (1 when none). */
+    static float carryGain (const Band& b, int c) noexcept;
+    static void advanceCarry (Band&) noexcept;
     /** Fills detA/detB (or points them at the inputs) with the two detector lane signals. */
     void buildDetectorInput (Band&, const float* const* mainIn, int nCh,
                              const float* const* sidechainIn, int nSc, int n,

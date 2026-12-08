@@ -76,6 +76,36 @@ inline double poleStep (double tauSeconds, double fs) noexcept
     const double n = tauSeconds * fs;
     return n > 0.0 ? 1.0 - std::exp (-1.0 / n) : 1.0;
 }
+
+/** Effective Range of a core (SPEC section 9.1). A lowered Range is reached by a linear ramp in dB
+    over kRangeRampSeconds (computed at the change, recomputed if lowered again mid-ramp); a raised
+    Range takes effect at once, because raising a cap moves no gain. After reset() the next value is
+    taken without a ramp. With Range constant, value() is exactly the Range. */
+struct RangeFollower
+{
+    static constexpr double kRangeRampSeconds = 0.020;
+
+    void set (double rangeDb, double fs) noexcept
+    {
+        if (snap || rangeDb >= eff) { eff = rangeDb; step = 0.0; snap = false; return; }
+        step = (eff - rangeDb) / std::max (1.0, kRangeRampSeconds * fs);
+    }
+    /** Advances one sample towards `rangeDb`; returns the effective Range. */
+    double advance (double rangeDb) noexcept
+    {
+        if (step > 0.0)
+        {
+            eff -= step;
+            if (eff <= rangeDb) { eff = rangeDb; step = 0.0; }
+        }
+        return eff;
+    }
+    void requestSnap() noexcept { snap = true; step = 0.0; }
+    double value() const noexcept { return eff; }
+
+    double eff = 24.0, step = 0.0;
+    bool snap = true;
+};
 } // namespace analog
 
 // ============================================================================================
@@ -95,8 +125,8 @@ public:
     static constexpr double kSustainHoldDb = 1.0;         // "holding" = target within this of G (tunable)
     static constexpr double kSustainMax = 1.5;            // release up to (1 + max) times slower (tunable)
 
-    void prepare (double sampleRate) noexcept { fs = sampleRate > 0.0 ? sampleRate : 48000.0; dirty = true; }
-    void reset() noexcept { g = 0.0; vg = 0.0; s = 0.0; holdCount = 0; }
+    void prepare (double sampleRate) noexcept { fs = sampleRate > 0.0 ? sampleRate : 48000.0; dirty = true; range.requestSnap(); }
+    void reset() noexcept { g = 0.0; vg = 0.0; s = 0.0; holdCount = 0; range.requestSnap(); }
     void prime (double grDb) noexcept { g = std::max (0.0, grDb); vg = analog::dbToV (g); s = 0.0; holdCount = 0; }
 
     void setParameters (int ratioIndex, double attackUs, double releaseMs, double thresholdDb, double rangeDb) noexcept
@@ -105,10 +135,15 @@ public:
         if (ratioIndex != ri || ! analog::sameBits (attackUs, attUs) || ! analog::sameBits (releaseMs, relMs)
             || ! analog::sameBits (thresholdDb, thrDb) || ! analog::sameBits (rangeDb, rngDb))
         {
+            if (! analog::sameBits (rangeDb, rngDb) || range.snap) range.set (rangeDb, fs);
             ri = ratioIndex; attUs = attackUs; relMs = releaseMs; thrDb = thresholdDb; rngDb = rangeDb;
             dirty = true;
         }
+        else if (range.snap)
+            range.set (rangeDb, fs);
     }
+
+    double effectiveRangeDb() const noexcept { return range.value(); }
 
     double reductionDb() const noexcept { return g; }
     double sustain() const noexcept { return s; }
@@ -118,6 +153,11 @@ public:
     double tick (double level) noexcept
     {
         if (dirty) update();
+
+        // Effective Range (SPEC 9.1): a lowered Range pulls the reduction down along its ramp,
+        // whatever the release would do; the release then continues from there.
+        const double rngEff = range.advance (rngDb);
+        if (g > rngEff) { g = rngEff; vg = analog::dbToV (g); }
 
         if (diag.coarseUpdate > 1)
         {
@@ -137,13 +177,13 @@ public:
         const double q = analog::linToDb (level) - thrEff;
         const double fb = diag.feedForward ? 0.0 : g;
         const double kGain = diag.feedForward ? (1.0 - 1.0 / kRatios[ri]) : k;
-        const double target = std::min (kGain * analog::softKnee (q - fb, knee), rngDb);
+        const double target = std::min (kGain * analog::softKnee (q - fb, knee), rngEff);
 
         if (target > g)
         {
             const double next = diag.feedForward ? g + alpha * (target - g)
                                                  : analog::implicitAttack ((1.0 - alpha) * g, alpha, k, q, knee);
-            const double gn = std::min (std::max (next, g), rngDb);
+            const double gn = std::min (std::max (next, g), rngEff);
             if (! analog::sameBits (gn, g)) { g = gn; vg = analog::dbToV (g); }
         }
         else
@@ -184,6 +224,7 @@ private:
     bool dirty = true;
     int ri = 0;
     double attUs = 250.0, relMs = 250.0, thrDb = -18.0, rngDb = 24.0;
+    analog::RangeFollower range;
     double k = 3.0, thrEff = -18.0, knee = 6.0, kneeStartLin = 0.0;
     double alpha = 1.0, releaseB = 1.0, sustainRiseB = 1.0, sustainFallB = 1.0;
     double g = 0.0, vg = 0.0, s = 0.0;
@@ -211,8 +252,8 @@ public:
     static constexpr double kCompressRatio = 3.0, kCompressKneeDb = 10.0;
     static constexpr double kLimitRatio = 20.0, kLimitKneeDb = 6.0;
 
-    void prepare (double sampleRate) noexcept { fs = sampleRate > 0.0 ? sampleRate : 48000.0; dirty = true; }
-    void reset() noexcept { gf = 0.0; vf = 0.0; vs = 0.0; m = 0.0; g = 0.0; }
+    void prepare (double sampleRate) noexcept { fs = sampleRate > 0.0 ? sampleRate : 48000.0; dirty = true; range.requestSnap(); }
+    void reset() noexcept { gf = 0.0; vf = 0.0; vs = 0.0; m = 0.0; g = 0.0; range.requestSnap(); }
     void prime (double grDb) noexcept
     {
         reset();
@@ -223,12 +264,15 @@ public:
 
     void setParameters (bool limit, double thresholdDb, double rangeDb) noexcept
     {
+        if (! analog::sameBits (rangeDb, rngDb) || range.snap) range.set (rangeDb, fs);
         if (limit != lim || ! analog::sameBits (thresholdDb, thrDb) || ! analog::sameBits (rangeDb, rngDb))
         {
             lim = limit; thrDb = thresholdDb; rngDb = rangeDb;
             dirty = true;
         }
     }
+
+    double effectiveRangeDb() const noexcept { return range.value(); }
 
     double reductionDb() const noexcept { return g; }
     double memory() const noexcept { return m; }
@@ -239,9 +283,17 @@ public:
     {
         if (dirty) update();
 
-        // Fast exit: at rest (G = 0 means v_f = v_s = 0) and below the knee start only the exposure
+        // Effective Range (SPEC 9.1). It caps the fast lane and the output; the slow charge vs and
+        // the exposure memory are not capped, so they keep recovering (and keep their history)
+        // while a low Range holds the output at 0.
+        const double rngEff = range.advance (rngDb);
+        if (gf > rngEff) { gf = rngEff; vf = analog::dbToV (gf); }
+
+        // Fast exit: at rest (both lanes exactly 0) and below the knee start only the exposure
         // memory decays. Same result as the full path there; skips its logs while m runs down.
-        if (analog::isZero (g) && level < kneeStartLin)
+        // The test is on the lanes, not on G: a Range of 0 holds G at 0 while v_s still recovers
+        // (review correction R1).
+        if (analog::isZero (vf) && analog::isZero (vs) && level < kneeStartLin)
         {
             if (! diag.disableOpticalHistory)
             {
@@ -262,7 +314,7 @@ public:
         // Fast component. The output-referred level includes whichever part dominates.
         const double fbNow = diag.feedForward ? 0.0 : (slowDominates ? gs : gf);
         const double kGain = diag.feedForward ? (1.0 - 1.0 / (k + 1.0)) : k;
-        const double target = std::min (kGain * analog::softKnee (q - fbNow, knee), rngDb);
+        const double target = std::min (kGain * analog::softKnee (q - fbNow, knee), rngEff);
 
         if (target > gf)
         {
@@ -273,9 +325,9 @@ public:
             {
                 next = analog::implicitAttack ((1.0 - alpha) * gf, alpha, k, q, knee);
                 if (slowDominates ? next < gs : (next < gf && next < slowDb()))   // the slow part dominates: constant feedback level
-                    next = (1.0 - alpha) * gf + alpha * std::min (k * analog::softKnee (q - gs, knee), rngDb);
+                    next = (1.0 - alpha) * gf + alpha * std::min (k * analog::softKnee (q - gs, knee), rngEff);
             }
-            const double gn = std::min (std::max (next, gf), rngDb);
+            const double gn = std::min (std::max (next, gf), rngEff);
             if (! analog::sameBits (gn, gf)) { gf = gn; vf = analog::dbToV (gf); }
         }
         else
@@ -314,7 +366,7 @@ public:
             if (m < 1.0e-6) m = 0.0;
         }
         else
-            g = std::min (vf >= vSlow ? gf : gs1 (vSlow), rngDb);   // gf is already vToDb (vf)
+            g = std::min (vf >= vSlow ? gf : gs1 (vSlow), rngEff);   // gf is already vToDb (vf)
 
         return g;
     }
@@ -339,6 +391,7 @@ private:
     bool dirty = true;
     bool lim = false;
     double thrDb = -18.0, rngDb = 24.0;
+    analog::RangeFollower range;
     double k = 2.0, knee = 10.0, kneeStartLin = 0.0;
     double alpha = 1.0, fastReleaseB = 1.0, slowChargeB = 1.0, memChargeB = 1.0, memDecayB = 1.0;
     static double gs1 (double v) noexcept { return analog::vToDb (v); }

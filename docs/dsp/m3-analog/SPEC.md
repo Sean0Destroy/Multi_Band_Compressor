@@ -241,9 +241,10 @@ the meter is labelled "requested"; tests measure requested and applied gains sep
 
 - Model change (any direction): the new model is primed from the previous reduction per lane
   (Precision: the reduction it applied, i.e. the smoother amount or the adaptive-release floor,
-  whichever is larger; FET: G; Opto: §4), so the gain is continuous. Known limitation: a band
-  set to Direction Up boosts, which no model can continue; switching to or from it starts the new
-  side neutral, a step of the boost's size; the colour drive ramps
+  whichever is larger; FET: G; Opto: §4), so the gain is continuous. A band set to Direction Up
+  boosts, which no model can continue; switching to or from it starts the new side neutral and
+  carries the old gain on the wet gain, faded out over 20 ms (§9.2; until the review corrections
+  this was a step of the boost's size, 8.30 dB in test 10b); the colour drive ramps
   out on the old curve and in on the new one (20 ms each). While a model runs, the Precision RMS
   mean square keeps advancing (one multiply-add) and on return the adaptive-release follower and
   onset followers are re-primed (slow amount = 0, onset followers = current |d|), so the return
@@ -324,3 +325,98 @@ Negative controls (must make the named test fail; kept as test-only switches on 
 
 Not run in M3-A and reported as such: DAW tests (Cubase), reference matching against UA plugins
 or hardware (NOT MEASURED), human listening (PENDING).
+
+## 9. Review corrections (December 8)
+
+An independent review of candidate 8d3eab3 (done in ChatGPT, not a Codex CLI review; REVIEW.md)
+found two Range defects, the Direction Up switch step, a moved parameter enumeration, an invalid
+integrated attack method and the Opto colour CPU result. The expectations below were written
+before the corresponding fixes and are what the new tests check. Every new test fails on
+8d3eab3 (evidence/corrections_old_8d3eab3.txt) and passes on the corrected candidate.
+
+### 9.1 Effective Range (R1 Opto, R2 FET)
+
+Defects: (R2) FET: a lowered Range moved the reduction down only at the release rate, so Range 0
+still left about 18 dB immediately and 3.6 dB after 1 s. (R1) Opto: when Range held the output
+at 0, the fast exit treated G = 0 as "both lanes at rest" and skipped the recovery of the fast
+and slow lanes, so their charge stayed for as long as Range stayed low (about 16 dB on the first
+sample after Range 0, 120 s of silence and Range 24; a fresh core gives about 0.04 dB).
+
+Design. Each core keeps an effective Range `R_eff` (shared `analog::RangeFollower`):
+
+- Range lowered: `R_eff` falls linearly in dB to the new value over 20 ms
+  (`kRangeRampSeconds`; the step `(R_eff − new) / (0.020 fs)` is computed at the change and
+  recomputed if Range is lowered again during the ramp).
+- Range raised: `R_eff` takes the new value at once. Raising a cap moves no gain; the model's own
+  attack follows.
+- After reset or prepare the next Range is taken at once (no ramp from a stale value).
+- `R_eff` replaces Range in the target and attack clamps. FET: G is clamped to `R_eff` every
+  sample (its divider value with it). Opto: the fast lane and the output are clamped to `R_eff`;
+  the slow charge `v_s` and the exposure memory are not, so they keep recovering, and a short
+  Range dip keeps the history (intended history dependence is preserved; nothing is reset on a
+  Range change).
+- The Opto fast exit tests the lanes (`v_f` and `v_s` exactly 0), not G.
+- With Range constant `R_eff` equals Range bit for bit, so every existing render is unchanged.
+
+Expectations (core at 44.1, 48 and 96 kHz; band through the plugin, blocks {1, 37, 128, 512}):
+
+1. FET, 4:1, 250 µs / 250 ms, T −30, Range 24, −6 dB held 3 s (reduction > 17 dB), Range → 0:
+   ≤ 1e-6 dB at 21 ms and after 1 s; largest per-sample change ≤ 24 / (0.020 fs) + 0.005 dB.
+   Partial: Range 24 → 10 reaches ≤ 10 dB by the end of the ramp and holds 9.9–10 dB; Range back
+   to 24 returns within 0.1 dB of the warm reduction in 50 ms. Silence with Range unchanged:
+   exactly 0 within 10 s.
+2. Opto, Compress, T −30, Range 24, −6 dB held 3 s (reduction > 15 dB), Range → 0 in silence:
+   ≤ 1e-6 dB at the end of the ramp, same step bound; after 120 s of silence and Range 24 the first
+   −20 dB sample gets the fresh core's reduction within 0.05 dB. History kept: a 50 ms Range-0
+   dip in silence keeps > 80 % of the slow charge, and the returning sample gets > 3 dB more than
+   a fresh core. Lowered to 6 dB with the signal on: ≤ 6 dB by the end of the ramp and held.
+3. Band, FET: Range 24 → 0 at 3 s on a −6 dBFS 1 kHz tone: reduction before > 15 dB, < 0.01 dB
+   21 ms and 0.5 s after; largest step of the requested gain ≤ ramp slope + the steady ripple
+   step before the change + 0.005 dB.
+4. Band, Opto: the reviewer's sequence through the plugin: the first 10 ms of the −20 dBFS tone
+   match, within 0.1 dB, a band that had only silence for the same time. (A band started straight
+   into the tone is not the control: it measures its own start-up, 1.83 dB instead of 3.14 dB.)
+5. Negative control: the Opto history test (§8 test 4) still fails with the optical history
+   disabled.
+
+### 9.2 Direction Up switches (D1)
+
+Defect: switching between a model and a Precision band set to Direction Up stepped by the
+boost (8.30 dB in test 10b), because the new side started neutral.
+
+Design. Outside the cut-only cores: at the switch DynamicsCore records, per lane, the difference
+between the compression gain before the switch (Precision Up: +amount; Precision Down: −amount;
+model: −G) and the gain the new side starts from, and multiplies the band's wet gain (before
+makeup, mix and the overlap mode) by it, fading linearly in dB to 0 dB over 20 ms
+(`kDirectionCarrySeconds`). A second switch during the fade adds to the carry still running. The
+carry is cleared by reset, fault recovery and external gain override. Saved Direction values,
+automation and latency are untouched (Direction stays forced Down while a model runs).
+
+Expectations (FET and Opto; into the model and into Precision Up, i.e. positive and negative
+starting gains; makeup 0 dB / mix 100 % and makeup 6 dB / mix 50 %; Stack and Blend with a second
+overlapping band; 48 kHz, plus 44.1 and 96 kHz; blocks {1, 37, 128, 512}; tone −20 dBFS 1 kHz,
+T −30, Precision 8:1 1 ms / 50 ms, FET 800 µs):
+
+Separation method. The control is the same render with the band set to the destination from the
+start at Range 0, and Range raised to 40 dB at the switch instant: raising a cap moves no gain,
+so the destination starts from rest on the same running signal in both renders. The band's wet
+gain is recovered exactly from the requested trace (`requested = 1 + mix (wet·makeup − 1)`), and
+the difference `d = wet(switch) − wet(control)` is what the switch adds. Tone ripple and the
+destination's own attack cancel in `d`.
+
+1. `|d|` before the switch is the carried gain, > 1 dB in every case.
+2. Continuity: `|d[switch] − d[switch − 1]|` ≤ `|carry| / (0.020 fs)` + 0.001 dB.
+3. Linear fade: every per-sample change of `d` ≤ the same bound; `|d|` ≤ 0.001 dB from 20 ms on.
+4. The band gain 0.8 s after equals the control within 0.01 dB; latency and the saved Direction
+   are unchanged.
+5. Applied (post-overlap) gain: largest step ≤ the larger of the band's own largest step and the
+   control's applied step + 0.2 dB. This bound was set after the first measurement in this
+   round: under Blend, the overlap solver re-seeds when a band's command changes sign (the Up
+   boost fading through 0 dB into a cut), which shows as a 0.18 dB applied step against 0.05 dB
+   in the control (Precision Up → Opto, makeup 0, mix 100 %). That is Blend's existing behaviour
+   at a sign change, not changed here.
+
+Reported, not bounded: the band gain's own largest step after the switch is the destination's
+attack from rest (FET 800 µs: 0.50 dB at 48 kHz, 0.59 dB at 44.1 kHz with makeup 6 dB and mix
+50 %; the control alone gives 0.47 dB there). §8 test 10's 0.5 dB bound stays for switches that
+continue the reduction.
