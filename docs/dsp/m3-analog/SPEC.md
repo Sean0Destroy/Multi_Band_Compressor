@@ -538,8 +538,8 @@ events at block starts from 1 s:
 - L2 the switch and Range 24 → 3 in the same block;
 - L3 Range 24 → 3, the switch 5 ms later (during the ramp);
 - L4 Range 24 → 3 at 0.9 s while the destination is inactive, the switch at 1 s;
-- L5 four switches 5 ms apart (to, from, to, from... ending on the destination), inside the
-  20 ms carry; Range constant.
+- L5 five switches 5 ms apart (to, from, to, from, to: ending on the destination), inside and
+  just past the 20 ms carry; Range constant.
 All 4 rates × 4 block sizes (each case one fixed block size). Options rotate over the cases so each
 appears with every pair: overlap Stack / Blend (a second overlapping band), mix 100 / 50 %, makeup
 0 / 6 dB, layout mono / stereo (Stereo mode) / Mid/Side.
