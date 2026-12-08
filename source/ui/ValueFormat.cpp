@@ -11,6 +11,7 @@ Unit unitFor (const schema::ParamSpec& s) noexcept
     if (s.kind != schema::Kind::Float) return Unit::None;
     if (s.label == "Hz")  return Unit::Hz;
     if (s.label == "ms")  return Unit::Ms;
+    if (s.label == "us")  return Unit::Us;   // microseconds (FET Classic attack)
     if (s.label == "dB" || s.label == "dBFS") return Unit::Db;
     if (s.label == ":1")  return Unit::Ratio;
     if (s.label == "%")   return Unit::Percent;
@@ -55,6 +56,9 @@ juce::String toText (Unit unit, double v)
 
         case Unit::Fraction:
             return fixed (v * 100.0, 0) + " %";
+
+        case Unit::Us:
+            return fixed (v, v >= 99.95 ? 0 : 1) + juce::String::fromUTF8 (" \xc2\xb5s");
 
         case Unit::None:
             break;
@@ -112,6 +116,7 @@ double fromText (Unit unit, const juce::String& text, double fallback)
         case Unit::Hz:       return suffix.startsWithChar ('k') ? number * 1000.0 : number;
         case Unit::Ms:       return (suffix.startsWithChar ('s')) ? number * 1000.0 : number;   // "ms" starts with 'm'
         case Unit::Fraction: return number / 100.0;
+        case Unit::Us:       return suffix.startsWithChar ('m') ? number * 1000.0 : number;   // "0.25 ms" -> 250 us
         case Unit::Db:
         case Unit::Ratio:
         case Unit::Percent:

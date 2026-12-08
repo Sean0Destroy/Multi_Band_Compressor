@@ -319,7 +319,11 @@ void TlLookAndFeel::drawComboBox (juce::Graphics& g, int width, int height, bool
     g.strokePath (arrow, juce::PathStrokeType (1.2f));
 }
 
-juce::Font TlLookAndFeel::getComboBoxFont (juce::ComboBox&) { return theme::mono (12.0f); }
+juce::Font TlLookAndFeel::getComboBoxFont (juce::ComboBox& box)
+{
+    // Small drop-downs (the band card's model) use a smaller face so the longest choice fits.
+    return theme::mono ((bool) box.getProperties().getWithDefault (style::small, false) ? 10.0f : 12.0f);
+}
 
 void TlLookAndFeel::positionComboBoxText (juce::ComboBox& box, juce::Label& label)
 {
@@ -716,6 +720,14 @@ void Segment::paintOverChildren (juce::Graphics& g)
 ParamSegment::ParamSegment (bool monoCells) : Segment (monoCells) {}
 
 ParamSegment::~ParamSegment() { attachment.reset(); }
+
+void ParamSegment::clearParameter()
+{
+    attachment.reset();
+    onChange = nullptr;
+    setSwitchId ({}, getTitle());
+    setComponentID ({});
+}
 
 void ParamSegment::setParameter (juce::AudioProcessorValueTreeState& apvts, const juce::String& paramId,
                                  const juce::String& accessibleTitle, const juce::StringArray& displayTexts)

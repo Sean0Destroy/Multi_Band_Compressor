@@ -48,7 +48,13 @@ set(TL_TEST_SOURCES
     BandWidthTests.cpp
     PresetPulseTests.cpp
     LowLatencyTests.cpp
-    BandDirectionTests.cpp)
+    BandDirectionTests.cpp
+    LegacyRenderTests.cpp
+    AnalogModelTests.cpp
+    BandModelTests.cpp
+    M3aCorrectionTests.cpp
+    M3aCorrectionPluginTests.cpp
+    M3aRenderKit.cpp)
 
 add_executable(tl_tests ${TL_TEST_SOURCES})
 

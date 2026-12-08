@@ -230,6 +230,9 @@ public:
     /** `displayTexts` replaces the cell texts (same count as the choices); empty: the choices. */
     void setParameter (juce::AudioProcessorValueTreeState&, const juce::String& paramId,
                        const juce::String& accessibleTitle, const juce::StringArray& displayTexts = {});
+    /** Unbinds the switch (no componentID, choices kept, nothing lit changes the state). */
+    void clearParameter();
+    bool isBound() const noexcept { return attachment != nullptr; }
 
 private:
     std::unique_ptr<juce::ParameterAttachment> attachment;

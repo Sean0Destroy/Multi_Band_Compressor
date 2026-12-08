@@ -8,20 +8,25 @@ namespace tl::ui
 /** The selected band's panel: title ("BAND 2 · LOW"), Band / Detector / Timing tabs, Solo and
     Listen; on the left the analog gain-reduction meter (the editor's NeedleMeter, placed here),
     on the right the controls of the current tab.
-      Band:     the compressor model (Precision; FET Classic and Opto Leveler are shown as not
-                built), Threshold, Ratio, Attack and Release as the large controls, Knee and
-                Makeup beside them, then frequency range, width, range, mix, character, link,
-                stereo mode and direction
+      Band:     the compressor model switch (Precision, FET Classic, Opto Leveler; bound to the
+                band's model parameter), then the large controls of that model:
+                  Precision     Threshold, Ratio, Attack, Release; Knee and Makeup beside them
+                  FET Classic   Threshold, FET Ratio, FET Attack, FET Release; Colour and Makeup
+                  Opto Leveler  Threshold, Opto Mode; Colour and Makeup
+                then frequency range, width, range, mix, character, link, stereo mode and direction
       Detector: detector type, RMS blend / time, source (main or the host's sidechain input),
                 channels, detector range (own, another band, custom) with its band or edges
       Timing:   lookahead, adaptive release, frequency-dependent release, transient preservation, and
                 Fixed Latency (global: it applies to every band, so it reads the same on every band)
+    Under FET Classic or Opto Leveler the Precision-only controls of the other tabs and rows are
+    greyed (values kept; they return with Precision), and Precision's Ratio / Attack / Release /
+    Knee are replaced by the model's own controls on the Band tab.
     Only parameters the engine actually implements are shown (no false controls). */
 class BandInspector final : public juce::Component
 {
 public:
     enum class Tab { Band, Detector, Timing };
-    enum class Model { Precision, FetClassic, OptoLeveler };
+    enum class Model { Precision, FetClassic, OptoLeveler };   // same order as schema::band::model (dsp::BandModel)
 
     explicit BandInspector (PluginProcessor&);
 
@@ -47,11 +52,11 @@ public:
         nothing is selected. */
     juce::String getTitleText() const;
 
-    /** The compressor model switch. Only Precision exists in the engine (there is no model
-        parameter yet), so it is the lit cell and the other two are disabled, marked "Not built
-        yet". It changes nothing and is never saved. */
-    Segment& getModelSwitch() noexcept { return modelSwitch; }
-    static bool isModelAvailable (Model m) noexcept { return m == Model::Precision; }
+    /** The compressor model switch, bound to the selected band's model parameter (one host
+        gesture per choice). Unbound while no band is selected. */
+    ParamSegment& getModelSwitch() noexcept { return modelSwitch; }
+    /** The model the Band tab currently lays out its large controls for. */
+    Model getShownModel() const noexcept { return (Model) juce::jlimit (0, 2, laidOutModel); }
 
     void paint (juce::Graphics&) override;
     void resized() override;
@@ -82,16 +87,18 @@ private:
     std::atomic<float>* fLo = nullptr;
     std::atomic<float>* fHi = nullptr;
     std::atomic<float>* lowLatencyOn = nullptr;   // global: greys the lookahead and Fixed Latency while on
+    std::atomic<float>* bandModel = nullptr;     // schema v3: the band's compressor model
     juce::String shownTitle;
+    int laidOutModel = -1;                       // the model the Band tab's large-control row was laid out for
 
     juce::Component* meter = nullptr;
     juce::Rectangle<int> meterBounds;
     int primaryRuleY = -1, sideRuleX = -1;
     juce::Rectangle<int> sideCaptionBounds;
 
-    juce::Label hint, warning, timingNote;
+    juce::Label hint, warning, timingNote, modelNote;
     Segment tabs;
-    Segment modelSwitch;
+    ParamSegment modelSwitch;   // the band's model (schema::band::model)
     juce::TextButton soloButton, listenButton;
 
     // Band tab: the large controls, then the secondary row
@@ -109,6 +116,12 @@ private:
     // Timing tab
     ParamKnob lookahead, adaptiveRelease, freqRelease, transient;
     ParamToggle fixedLatency;   // global constantLatency
+
+    // Band tab, model-specific (schema v3): shown in place of Precision's Ratio / Attack / Release / Knee
+    ParamCombo fetRatio, optoMode;
+    ParamKnob fetAttack { 13.0f, 10.0f, 0.24f }, fetRelease { 13.0f, 10.0f, 0.24f }, modelColour;
+
+    int currentModel() const noexcept;
 
     JUCE_DECLARE_NON_COPYABLE_WITH_LEAK_DETECTOR (BandInspector)
 };

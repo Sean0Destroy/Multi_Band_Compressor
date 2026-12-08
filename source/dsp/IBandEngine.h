@@ -5,6 +5,7 @@
 #include <cmath>
 #include <cstdint>
 
+#include "AnalogModels.h"
 #include "BandDetector.h"
 #include "ClipMeter.h"
 #include "DspConstants.h"
@@ -65,7 +66,39 @@ struct BandSettings
     // release and the timing options act on the amount the same way in both directions.
     bool expandUp = false;
     bool bypass = false;
+
+    // Compressor model (schema v3, docs/dsp/m3-analog/SPEC.md). Precision is everything above.
+    // FET Classic and Opto Leveler replace the detector type, gain law and timing with their own
+    // (AnalogModels.h) and share threshold, makeup, range, mix, link, routing, width and
+    // character; see effectiveBandSettings() for what they force.
+    BandModel model = BandModel::Precision;
+    int fetRatioIndex = 0;            // 4:1, 8:1, 12:1, 20:1
+    float fetAttackUs = 250.0f;       // open-loop attack time constant (20..800 us)
+    float fetReleaseMs = 250.0f;      // 10 dB -> 3.7 dB recovery time (50..1100 ms)
+    bool optoLimit = false;           // Opto: Compress (false) / Limit (true)
+    float modelColourPercent = 50.0f; // the model's own colour, 0..100 %
 };
+
+/** The settings a band actually runs with. Precision: unchanged (bit-identical). FET Classic /
+    Opto Leveler: the detector source is the main input (feedback detection has no external key)
+    and the direction is Down. The stored values are untouched, so Precision gets them back. The
+    lookahead is handled by bandLookaheadLeadMs(): a model band keeps counting toward the latency
+    but gets no gain lead. */
+inline BandSettings effectiveBandSettings (const BandSettings& p) noexcept
+{
+    if (p.model == BandModel::Precision)
+        return p;
+    BandSettings e = p;
+    e.source = DetectorSource::Main;
+    e.expandUp = false;
+    return e;
+}
+
+/** How far this band's gain leads the audio (ms): its lookahead for Precision, 0 for the models. */
+inline float bandLookaheadLeadMs (const BandSettings& p) noexcept
+{
+    return p.model == BandModel::Precision ? p.lookaheadMs : 0.0f;
+}
 
 // The edges the band's filter uses: fLo/fHi scaled about their log-centre by widthPercent.
 // At exactly 100 % the inputs are returned untouched (bit-identical to a project without Width).
@@ -215,5 +248,12 @@ public:
         process() may run concurrently. */
     virtual void setExternalGains (ExternalGains*) noexcept = 0;
     virtual void setGainTrace (GainTrace*) noexcept = 0;
+    /** The gains as applied: after Overlap Blend's correction (setGainTrace records them before it). */
+    virtual void setAppliedGainTrace (GainTrace*) noexcept {}
+    /** The level each FET / Opto core receives per sample (|d| after the detector filter and
+        linking), for the integrated attack method (SPEC 9.4). */
+    virtual void setModelLevelTrace (GainTrace*) noexcept {}
+    /** Test-only switches forwarded to every band's model cores (negative controls). */
+    virtual void setModelDiagnostics (const ModelDiagnostics&) noexcept {}
 };
 } // namespace tl::dsp

@@ -1,0 +1,4 @@
+Compressor model captures: band 2 (120-400 Hz) model as named, four bands at -30 dB threshold, 1.28 s of the broadband/music fixture at 48 kHz, editor at the default size.
+precision: card shows "Precision", inspector switch lit "Precision"
+fet_classic: card shows "FET Classic", inspector switch lit "FET Classic"
+opto_leveler: card shows "Opto Leveler", inspector switch lit "Opto Leveler"

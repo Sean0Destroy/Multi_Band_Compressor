@@ -9,9 +9,9 @@ namespace tl::ui
 {
 /** One compact band card, permanently tied to a parameter slot (1..8). The editor only shows the
     cards of used slots. Header (slot chip, name by frequency, range; selects the band), the
-    gain-reduction ladder, the band's compressor model (read-only: Precision is the only model
-    built), then bypass and remove. The dynamics controls live in the inspector of the selected
-    band. */
+    gain-reduction ladder, the band's compressor model (a drop-down bound to the band's model
+    parameter, the same parameter as the inspector's model switch), then bypass and remove. The
+    dynamics controls live in the inspector of the selected band. */
 class BandColumn final : public juce::Component
 {
 public:
@@ -49,10 +49,10 @@ public:
     void resized() override;
     void mouseDown (const juce::MouseEvent&) override;
 
-    /** The compressor model shown on the card. Read-only: the engine has one per-band
-        compressor today (no model parameter exists), so the card says so instead of offering
-        a choice it cannot make. */
-    static juce::String getModelText() { return "Precision"; }
+    /** The band's compressor model drop-down (componentID: the band's model parameter ID). */
+    juce::ComboBox& getModelBox() noexcept { return modelBox; }
+    /** The model the card shows, as its item text ("Precision", "FET Classic", "Opto Leveler"). */
+    juce::String getModelText() const { return modelBox.getText(); }
 
     static constexpr int headerHeight = 44;
 
@@ -77,8 +77,10 @@ private:
     Header select { *this };
     ParamToggle bypass;
     juce::TextButton remove;
+    juce::ComboBox modelBox;
+    std::unique_ptr<juce::AudioProcessorValueTreeState::ComboBoxAttachment> modelAttachment;
     GrBar grBar;
-    juce::Rectangle<int> grLegendBounds, modelBounds;
+    juce::Rectangle<int> grLegendBounds;
 
     JUCE_DECLARE_NON_COPYABLE_WITH_LEAK_DETECTOR (BandColumn)
 };

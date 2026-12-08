@@ -61,6 +61,23 @@ BandColumn::BandColumn (PluginProcessor& p, int slotNumber)
     remove.onClick = [this] { if (onRemove) onRemove (slot); };
     addAndMakeVisible (remove);
 
+    // The band's compressor model: the same parameter as the inspector's model switch, so the two
+    // always agree; a choice here is one host gesture (the attachment brackets it).
+    if (auto* choice = dynamic_cast<juce::AudioParameterChoice*> (apvts.getParameter (id (schema::band::model))))
+    {
+        modelBox.addItemList (choice->choices, 1);
+        modelBox.setComponentID (id (schema::band::model));
+        modelBox.setTitle (name + " Compressor Model");
+        modelBox.setTooltip ("Compressor model of this band: Precision, FET Classic or Opto Leveler");
+        modelBox.getProperties().set (style::small, true);
+        modelAttachment = std::make_unique<juce::AudioProcessorValueTreeState::ComboBoxAttachment> (apvts, id (schema::band::model), modelBox);
+    }
+    else
+    {
+        jassertfalse;   // schema v3 always has a model parameter
+    }
+    addAndMakeVisible (modelBox);
+
     addAndMakeVisible (grBar);
     grBar.setTitle (name + " gain reduction");
 
@@ -159,21 +176,6 @@ void BandColumn::paint (juce::Graphics& g)
     // "GR" before the ladder.
     g.setColour (theme::textMid.withMultipliedAlpha (dim));
     theme::drawTracked (g, "GR", grLegendBounds.toFloat(), juce::Justification::centredLeft, theme::label (9.0f, 0.16f));
-
-    // The compressor model: a recessed, read-only pill (no chevron: there is nothing to choose yet).
-    if (! modelBounds.isEmpty())
-    {
-        const auto pill = modelBounds.toFloat();
-        g.setColour (theme::background.withAlpha (0.7f));
-        g.fillRoundedRectangle (pill, theme::radiusControl);
-        g.setColour (theme::border.withAlpha (0.8f));
-        g.drawRoundedRectangle (pill.reduced (0.5f), theme::radiusControl, 1.0f);
-        g.setColour (theme::textMid.withMultipliedAlpha (dim));
-        const auto font = theme::label (9.0f, 0.2f);
-        auto text = getModelText().toUpperCase();
-        if (theme::textWidth (font, text) > pill.getWidth() - 12.0f) text = text.substring (0, 4);
-        theme::drawTracked (g, text, pill.reduced (8.0f, 0.0f), juce::Justification::centredLeft, font);
-    }
 }
 
 void BandColumn::resized()
@@ -198,7 +200,9 @@ void BandColumn::resized()
     bypass.setBounds (foot.removeFromRight (bypassW));
     inner.removeFromBottom (6);
     auto modelRow = inner.removeFromBottom (22);
-    modelBounds = modelRow.getWidth() >= 36 && modelRow.getY() >= grRow.getBottom() ? modelRow : juce::Rectangle<int>();
+    const bool roomForModel = modelRow.getWidth() >= 36 && modelRow.getY() >= grRow.getBottom();
+    modelBox.setVisible (roomForModel);
+    modelBox.setBounds (roomForModel ? modelRow : juce::Rectangle<int>());
 }
 
 // =============================================================================================

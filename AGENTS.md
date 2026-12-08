@@ -23,3 +23,12 @@
 - **Independent reviewer role:** an agent from another model family acting as reviewer reports
   findings, does not implement unrequested changes, and says whether a result was reproduced or
   only re-read.
+- **M3-A band models** (FET Classic, Opto Leveler beside Precision): scope, method and results in
+  `docs/dsp/m3-analog/` (SPEC, EVIDENCE, REVIEW, HANDOFF). Precision must not change sound;
+  parameter IDs, ranges, choice orders and versionHints are append-only (`source/ParameterSchema.h`).
+  Bounded-subtask reference: Channel-Strip `docs/dsp/phase2/110_BD2_ARCHIVE_LISTENING_READINESS_CLEANUP.md`
+  §1 at `7a74c773bf159610a81d33a40152244a8e66e371` (workflow only, not its product restrictions or budgets).
+  TLAI is a read-only knowledge base; stage findings for it in this repo.
+- **Integration candidate** (Soft Glass UI + M3-A): `docs/integration/M3A_SOFT_GLASS_INTEGRATION.md`.
+  Owner listening in Cubase and an owner-run Codex review are the gates; do not merge, release, or
+  start the next analog milestone without the owner's word. Large renders stay outside the repo.

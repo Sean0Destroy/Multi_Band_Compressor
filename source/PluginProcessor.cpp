@@ -73,6 +73,12 @@ PluginProcessor::PluginProcessor()
         r.character = raw (schema::band::character);
         r.width = raw (schema::band::width);
         r.dynDir = raw (schema::band::dynDir);
+        r.model = raw (schema::band::model);
+        r.fetRatio = raw (schema::band::fetRatio);
+        r.fetAttack = raw (schema::band::fetAttack);
+        r.fetRelease = raw (schema::band::fetRelease);
+        r.optoMode = raw (schema::band::optoMode);
+        r.modelColour = raw (schema::band::modelColour);
         apvts.addParameterListener (schema::bandParamId (slot, schema::band::lookahead), this);
         r.bypass = raw (schema::band::bypass);
     }
@@ -225,6 +231,12 @@ dsp::EngineSettings PluginProcessor::readEngineSettings() const noexcept
         b.characterPercent = get (r.character);
         b.widthPercent = get (r.width);
         b.expandUp = get (r.dynDir) >= 0.5f;
+        b.model = (dsp::BandModel) choice (r.model, 2);
+        b.fetRatioIndex = choice (r.fetRatio, 3);
+        b.fetAttackUs = get (r.fetAttack);
+        b.fetReleaseMs = get (r.fetRelease);
+        b.optoLimit = choice (r.optoMode, 1) == 1;
+        b.modelColourPercent = get (r.modelColour);
         b.bypass = get (r.bypass) >= 0.5f;
     }
 

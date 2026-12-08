@@ -36,6 +36,8 @@ public:
 
     float amountDb() const noexcept { return (float) s; }
     void reset() noexcept { s = 0.0; }
+    /** Continues from a reduction amount (dB >= 0) reached elsewhere (a band model switch). */
+    void prime (double amountDb) noexcept { s = std::isfinite (amountDb) ? std::max (0.0, amountDb) : 0.0; }
     bool isFinite() const noexcept { return std::isfinite (s); }
 
     /** 10^(-s/20); exactly 1 when s is exactly 0. */
