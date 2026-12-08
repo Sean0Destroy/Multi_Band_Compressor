@@ -166,3 +166,48 @@ through the real processor at 48 kHz.
   Opto Leveler DSP (then enable the switch cells and turn the card tag into a bound choice); a
   sidechain analyzer tap if a sidechain spectrum is wanted.
 - Known cosmetic limit: at the minimum width the Stereo Mode / Direction captions touch.
+
+## 7. Visualizer correction (V0–V2, owner correction of PR #22)
+
+Base: `862e14c` (verified as the remote head before starting). Visual acceptance stays with the
+owner; nothing below claims the approved appearance until the owner has seen the captures.
+
+### V0 — mismatch list (reference 01 vs compiled `approved_default.png`, analyzer cropped to the same width)
+
+| # | Area | Reference | Compiled at `862e14c` | Cause in code |
+|---|---|---|---|---|
+| M1 | Framing | plot is the only dark rectangle, ~10 px under the tabs, axis labels on the module surface | a second rounded well (border, top shadow) inside the display module, 28 px empty band above the plot, 4 px side margins | `SpectrumView::paint` `drawWell` over the whole view; `kTopInset` 28; editor `viewArea` |
+| M2 | Plot background | deep navy (~`#0f1d30`) | `#12233a` gradient, lighter | `drawWell` colours |
+| M3 | Trace shape | continuous | staircase plateaus below ~250 Hz; tones drawn as flat-topped boxes with vertical walls | `fillTrace`: 1/6-octave box average; where the window holds 0–2 bins `averageLevelDb` falls back to one bin, and a box window takes a tone in and out abruptly (display mapping only, not the FFT) |
+| M4 | Output fill | fine teal edge, translucent teal fill fading to the floor, faint texture | slate fill, hairline every 3 px to the floor reads as a fence | `drawSpectrum` alphas / texture alpha |
+| M5 | Input trace | subdued violet line, faint fill | violet fill + 0.5-alpha line competes with the output | `drawSpectrum` input branch |
+| M6 | Band curves | each band a clear thin line in its colour; only the selected band tinted | unselected bands as faint shaded areas (0.11) with 0.3-alpha lines; faint vertical edge guides on every band | `drawBands` |
+| M7 | 0 dB line | plain faint grid line | dashed border-coloured line across the plot | `drawGrid` |
+| M8 | Handles | ~18 px, bold number, dark rim; selected has an amber ring | 14 px, 10 px mono number | `drawHandles`, `dotRadius` |
+| M9 | Axis text | ~11–12 px, readable | 9 px mono, `textLow` | `drawGrid` |
+| M10 | Band identity | band 4 cyan on handle, curve and card | slot 4 green | `theme::slotColour` |
+| M11 | Analyzer tabs | selected tab outlined, dark fill | selected tab filled cyan (shared `Segment` style, also used by Band/Detector/Timing, which the reference shows filled) | not changed in this correction (shared control; noted) |
+
+Draw order (spectra → selected region → bands → response → handles → call-out) already matches the
+reference and is kept.
+
+Hover findings confirmed in code:
+- H1 `PeakHover::update` keeps `targetPeak` from the dwell start, so a peak that moves within the
+  1/6-octave hysteresis keeps its old frequency and marker.
+- H2 `SpectrumView::findPeakNear` takes the loudest qualifying peak within ±24 px, so a louder
+  neighbour steals the target from the one under the pointer.
+- H3 `SpectrumView::layoutCallout` has a second pass that accepts a placement overlapping a handle,
+  and a last-resort slide that ignores handles.
+
+Signal content: the project has no recording of its own. Visual evidence uses a deterministic,
+seeded broadband/musical fixture defined in `tests/EditorTests.cpp` (documented with the captures);
+the three-tone fixture is kept for frequency and timing checks only.
+
+### V-task packets
+
+| Task | Owner | Files | Allowance | Stop when |
+|---|---|---|---|---|
+| V0 | orchestrator | this section | — | mismatch list recorded (done) |
+| V1a hover logic | worker | `source/ui/PeakHover.*`, hover part of `source/ui/SpectrumView.{h,cpp}` (`findPeakNear`, `updatePeakHover`, `layoutCallout`, `drawPeakCallout`), `tests/SpectrumHoverTests.cpp` | 70k tokens | H1–H3 fixed, regressions fail the old code, `[spectrum]` tests pass |
+| V1b rendering | worker | drawing part of `source/ui/SpectrumView.cpp`, `source/ui/Theme.{h,cpp}` (slot 4/5, plot tokens), display layout lines in `source/ui/PluginEditor.cpp`, screenshot/perf cases in `tests/EditorTests.cpp` | 90k tokens | M1–M10 addressed, captures written, `[ui]` tests pass |
+| V2 review + gates | bounded reviewer (read-only) + orchestrator (single build) | review notes; evidence; this file; PR body | reviewer 40k tokens | full gates run, evidence and handoff ready |
