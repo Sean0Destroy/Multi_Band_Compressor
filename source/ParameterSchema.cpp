@@ -141,7 +141,7 @@ std::vector<Row> globalRows()
         // brings those settings back as they were. It changes the latency, so like them it is not
         // automatable. Old states have no value for it and load with it off.
         { global::lowLatency, "Low Latency", K::Bool,   0, 1, 0,                                  S::Linear, 0, "",    nullptr,              false, SD::None, 0.0f, kVersionHint2 },
-        // The bypass stays the last parameter (the host's bypass).
+        // The bypass stays the last parameter of the released (v1/v2) enumeration: index 247.
         { global::bypass,   "Bypass",          K::Bool,   0, 1, 0,                                S::Linear, 0, "",    nullptr,              true,  SD::None },
     };
 }
@@ -180,12 +180,21 @@ std::vector<ParamSpec> build()
     std::vector<ParamSpec> out;
     const auto brow = bandRows();
 
+    // The enumeration up to schema v2 is the released one, unchanged: every band's v1/v2 rows,
+    // then the globals (bypass last of those). Rows added in v3 follow all of it, slot by slot,
+    // so no earlier parameter's index moves (hosts that store indices keep their mapping).
     for (int slot = 1; slot <= kActiveSlots; ++slot)
         for (auto& r : brow)
-            out.push_back (fromRow (r, slot));
+            if (r.versionHint < kVersionHint3)
+                out.push_back (fromRow (r, slot));
 
     for (auto& r : globalRows())
         out.push_back (fromRow (r, 0));
+
+    for (int slot = 1; slot <= kActiveSlots; ++slot)
+        for (auto& r : brow)
+            if (r.versionHint >= kVersionHint3)
+                out.push_back (fromRow (r, slot));
 
     return out;
 }

@@ -333,3 +333,154 @@ TEST_CASE ("M3-A correction D1: switching to or from Direction Up adds only the 
         CHECK (std::abs (s.endReq - c.endReq) < 0.01);
     }
 }
+
+// ================================================================================================
+// C1: parameter enumeration and host contracts (SPEC 9.3). The released order itself is frozen in
+// ParameterIdTests ("The released enumeration ... frozen prefix"); these are the four host cases.
+// ================================================================================================
+
+namespace
+{
+juce::MemoryBlock stateOf (PluginProcessor& p)
+{
+    juce::MemoryBlock mb;
+    p.getStateInformation (mb);
+    return mb;
+}
+
+/** A state as a pre-M3-A build wrote it: the v3 fields removed. */
+juce::MemoryBlock withoutModelFields (const juce::MemoryBlock& mb)
+{
+    auto xml = juce::AudioProcessor::getXmlFromBinary (mb.getData(), (int) mb.getSize());
+    REQUIRE (xml != nullptr);
+    for (int i = xml->getNumChildElements(); --i >= 0;)
+    {
+        auto* e = xml->getChildElement (i);
+        const auto id = e->getStringAttribute ("id");
+        for (auto* suffix : { "_model", "_fetRatio", "_fetAttack", "_fetRelease", "_optoMode", "_modelColour" })
+            if (id.endsWith (suffix)) { xml->removeChildElement (e, true); break; }
+    }
+    juce::MemoryBlock out;
+    juce::AudioProcessor::copyXmlToBinary (*xml, out);
+    return out;
+}
+
+juce::AudioBuffer<float> renderTone (PluginProcessor& p, const OfflineRenderer::BlockHook& hook = {})
+{
+    OfflineRenderer r (p);
+    REQUIRE (r.prepare (48000.0, 512, Layout { 1, 0 }));
+    const auto in = tone (48000.0, 1000.0, { { 0.5, -6.0 }, { 0.5, -24.0 } });
+    return r.render (in, nullptr, kBlocks, false, hook);
+}
+
+void threeBandSession (PluginProcessor& p)
+{
+    for (int i = 0; i < 3; ++i) p.getBandSlots().createBand();
+    setBand (p, 1, "thresh", -30.0f);
+    setBand (p, 2, "thresh", -24.0f);
+    setBand (p, 2, "ratio", 6.0f);
+    setBand (p, 3, "makeup", 3.0f);
+}
+
+int indexOf (PluginProcessor& p, const std::string& id) { return p.getState().getParameter (id)->getParameterIndex(); }
+} // namespace
+
+TEST_CASE ("M3-A correction C1: old state over an analog instance, saved model state, undo/redo, host automation", "[m3a][plugin][state][correction]")
+{
+    SECTION ("A pre-M3-A state loaded over an instance already running models plays as Precision")
+    {
+        PluginProcessor src;
+        threeBandSession (src);
+        const auto legacy = withoutModelFields (stateOf (src));
+
+        PluginProcessor fresh;
+        fresh.setStateInformation (legacy.getData(), (int) legacy.getSize());
+        PluginProcessor analog;
+        threeBandSession (analog);
+        for (int s = 1; s <= schema::kActiveSlots; ++s)
+        {
+            setBand (analog, s, schema::band::model, (float) (s % 2 == 0 ? BandModel::OptoLeveler : BandModel::FetClassic));
+            setBand (analog, s, schema::band::modelColour, 100.0f);
+        }
+        (void) renderTone (analog);                       // the instance has run its models
+        analog.setStateInformation (legacy.getData(), (int) legacy.getSize());
+        for (int s = 1; s <= schema::kActiveSlots; ++s)
+            CHECK (analog.getState().getRawParameterValue (schema::bandParamId (s, schema::band::model))->load() == 0.0f);
+        CHECK (bitIdentical (renderTone (analog), renderTone (fresh)));
+    }
+
+    SECTION ("A saved model state reloads into any instance and plays identically")
+    {
+        PluginProcessor src;
+        threeBandSession (src);
+        setBand (src, 1, schema::band::model, (float) BandModel::FetClassic);
+        setBand (src, 1, schema::band::fetRatio, 2.0f);
+        setBand (src, 1, schema::band::fetAttack, 120.0f);
+        setBand (src, 2, schema::band::model, (float) BandModel::OptoLeveler);
+        setBand (src, 2, schema::band::optoMode, 1.0f);
+        setBand (src, 3, schema::band::modelColour, 80.0f);
+        const auto saved = stateOf (src);
+
+        PluginProcessor a, b;
+        a.setStateInformation (saved.getData(), (int) saved.getSize());
+        threeBandSession (b);
+        setBand (b, 1, schema::band::model, (float) BandModel::OptoLeveler);   // different values before the load
+        b.setStateInformation (saved.getData(), (int) saved.getSize());
+        const auto ra = renderTone (a), rb = renderTone (b), rs = renderTone (src);
+        CHECK (bitIdentical (ra, rs));
+        CHECK (bitIdentical (rb, rs));
+        CHECK (a.getState().getRawParameterValue ("b2_optoMode")->load() == 1.0f);
+    }
+
+    SECTION ("Undo and redo of one gesture across released and appended parameters")
+    {
+        PluginProcessor p;
+        auto& slots = p.getBandSlots();
+        REQUIRE (slots.createBand() == 1);
+        auto* thresh = p.getState().getParameter ("b1_thresh");
+        auto* model = p.getState().getParameter ("b1_model");
+        const float t0 = thresh->getValue(), m0 = model->getValue();
+        thresh->beginChangeGesture();
+        model->beginChangeGesture();
+        thresh->setValueNotifyingHost (0.25f);
+        model->setValueNotifyingHost (model->convertTo0to1 ((float) BandModel::OptoLeveler));
+        model->endChangeGesture();
+        thresh->endChangeGesture();
+        REQUIRE (slots.undoLast());
+        CHECK (juce::exactlyEqual (thresh->getValue(), t0));
+        CHECK (juce::exactlyEqual (model->getValue(), m0));
+        REQUIRE (slots.redoLast());
+        CHECK (juce::exactlyEqual (thresh->getValue(), 0.25f));
+        CHECK (p.getState().getRawParameterValue ("b1_model")->load() == 2.0f);
+    }
+
+    SECTION ("Host automation by index reaches the same parameters as before M3-A, and the new ones")
+    {
+        // Released indices (parameter_ids_v2_released.txt): b1_thresh 3, b2_bypass 29, inGain 232,
+        // bypass 247; the new b1_model follows them at 248.
+        PluginProcessor probe;
+        CHECK (indexOf (probe, "b1_thresh") == 3);
+        CHECK (indexOf (probe, "b2_bypass") == 29);
+        CHECK (indexOf (probe, "inGain") == 232);
+        CHECK (indexOf (probe, "bypass") == 247);
+        CHECK (indexOf (probe, "b1_model") == 248);
+
+        const auto automate = [] (bool byIndex)
+        {
+            PluginProcessor p;
+            threeBandSession (p);
+            return renderTone (p, [byIndex] (int block, PluginProcessor& q)
+            {
+                const auto set = [&] (const char* id, int index, float norm)
+                {
+                    auto* prm = byIndex ? q.getParameters()[index] : q.getState().getParameter (id);
+                    prm->setValueNotifyingHost (norm);
+                };
+                if (block == 20) set ("b1_thresh", 3, 0.3f);
+                if (block == 40) set ("b1_model", 248, 0.5f);      // FET Classic
+                if (block == 60) set ("inGain", 232, 0.55f);
+            });
+        };
+        CHECK (bitIdentical (automate (true), automate (false)));
+    }
+}
