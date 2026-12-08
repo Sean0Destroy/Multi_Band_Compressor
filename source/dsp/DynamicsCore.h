@@ -115,6 +115,8 @@ public:
     double modelReductionDb (int band, int lane) const noexcept;
     /** Test hook: negative-control switches for every model core (never used by the plugin). */
     void setModelDiagnostics (const ModelDiagnostics&) noexcept;
+    /** Test hook (SPEC 9.4): records the model cores' input level; nullptr in the plugin. */
+    void setLevelTrace (GainTrace* t) noexcept { levelTrace = t; }
 
     /** True if the band's lanes are mid/side (stereo input and a Mid, Side or Mid/Side mode). */
     bool isMidSide (int band) const noexcept               { return bands[band].midSide; }
@@ -236,6 +238,7 @@ private:
     float amountBuffer[kMaxChannels][kChunk] {};
     float colourBuffer[kChunk] {};
     int listenBand = -1;
+    GainTrace* levelTrace = nullptr;
     bool listenMidSide = false;
     float minGrGain[kMaxBands][kMaxChannels] {};
     Segment segments[kMaxBands][kMaxSegments] {};

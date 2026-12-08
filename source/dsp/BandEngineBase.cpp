@@ -852,6 +852,7 @@ void BandEngineBase::run (float* const* channels, int numChannels, int numSample
         if (externalGains != nullptr) externalGains->position += n;
         if (gainTrace != nullptr)     gainTrace->position += n;
         if (appliedTrace != nullptr)  appliedTrace->position += n;
+        if (levelTrace != nullptr)    levelTrace->position += n;
     }
 
     numSidechain = 0;   // the sidechain pointers are only valid for this call

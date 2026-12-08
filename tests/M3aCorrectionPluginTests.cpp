@@ -10,6 +10,7 @@
 #include <algorithm>
 #include <cmath>
 #include <functional>
+#include <limits>
 #include <memory>
 #include <vector>
 
@@ -22,6 +23,7 @@
 using namespace tl;
 using namespace tl::test;
 using tl::dsp::BandModel;
+using tl::dsp::ModelDiagnostics;
 
 namespace
 {
@@ -41,10 +43,18 @@ struct FsRig
     void prepare (int maxBlock = 512) { REQUIRE (renderer.prepare (fs, maxBlock, Layout { 1, 0 })); }
 
     void render (const juce::AudioBuffer<float>& in, std::vector<float>* requested, std::vector<float>* applied,
-                 const std::vector<int>& blocks, const OfflineRenderer::BlockHook& hook, int slot = 1)
+                 const std::vector<int>& blocks, const OfflineRenderer::BlockHook& hook, int slot = 1,
+                 std::vector<float>* modelLevel = nullptr)
     {
         const int n = in.getNumSamples();
-        dsp::GainTrace tr, ap;
+        dsp::GainTrace tr, ap, lv;
+        if (modelLevel != nullptr)
+        {
+            modelLevel->assign ((size_t) n, 0.0f);
+            lv.data[slot - 1][0] = modelLevel->data();
+            lv.capacity = n;
+            proc->getEngine().setModelLevelTrace (&lv);
+        }
         if (requested != nullptr)
         {
             requested->assign ((size_t) n, 1.0f);
@@ -62,6 +72,7 @@ struct FsRig
         renderer.render (in, nullptr, blocks, false, hook);
         proc->getEngine().setGainTrace (nullptr);
         proc->getEngine().setAppliedGainTrace (nullptr);
+        proc->getEngine().setModelLevelTrace (nullptr);
     }
 
     double fs;
@@ -482,5 +493,220 @@ TEST_CASE ("M3-A correction C1: old state over an analog instance, saved model s
             });
         };
         CHECK (bitIdentical (automate (true), automate (false)));
+    }
+}
+
+// ================================================================================================
+// Integrated FET attack, replacement method (SPEC 9.4). Written to the frozen text of 9.4; the
+// earlier band attack result (SPEC 8 test 6) stays INVALID. Implementation choices 9.4 leaves open,
+// fixed here before the first run: Part 2 (b) is checked at every step phase (not on an average),
+// and a negative control "fails" when the criterion it targets is violated in at least one case.
+// ================================================================================================
+
+namespace
+{
+constexpr double kAttackFs = 48000.0;
+constexpr double kStepAtSec = 0.2;
+constexpr double kHoldSec = 0.4;
+
+struct AttackRun
+{
+    std::vector<float> level, applied;
+    long step = 0;
+};
+
+/** One FET band, colour 0, makeup 0, mix 100, Stack, mono, 48 kHz; tone step -40 -> -20 dBFS. */
+AttackRun runAttack (double toneHz, float fLo, float fHi, int ratioIndex, float attackUs, int phase,
+                     const ModelDiagnostics& diag)
+{
+    FsRig r (kAttackFs);
+    r.band (1, "fLo", fLo);
+    r.band (1, "fHi", fHi);
+    r.band (1, schema::band::model, (float) BandModel::FetClassic);
+    r.band (1, schema::band::modelColour, 0.0f);
+    r.band (1, "thresh", -30.0f);
+    r.band (1, "range", 40.0f);
+    r.band (1, schema::band::fetRatio, (float) ratioIndex);
+    r.band (1, schema::band::fetAttack, attackUs);
+    r.band (1, schema::band::fetRelease, 250.0f);
+    r.global ("overlapMode", 0.0f);
+    r.prepare();
+    r.proc->getEngine().setModelDiagnostics (diag);
+
+    AttackRun run;
+    run.step = std::lround (kStepAtSec * kAttackFs) + phase;
+    const long total = run.step + std::lround (kHoldSec * kAttackFs);
+    juce::AudioBuffer<float> in (1, (int) total);
+    for (long i = 0; i < total; ++i)
+    {
+        const double a = std::pow (10.0, (i < run.step ? -40.0 : -20.0) / 20.0);
+        in.setSample (0, (int) i, (float) (a * std::sin (2.0 * kPi * toneHz * (double) i / kAttackFs)));
+    }
+    r.render (in, nullptr, &run.applied, kBlocks, {}, 1, &run.level);
+    return run;
+}
+
+/** Reduction (dB, positive) per sample of the applied gain. */
+std::vector<double> reductionDb (const std::vector<float>& applied)
+{
+    auto d = gainDb (applied);
+    for (auto& x : d) x = -x;
+    return d;
+}
+
+/** First sample at or after `step` whose value reaches 63.2 % of the mean of the last 100 ms. */
+long t63 (const std::vector<double>& red, long step)
+{
+    const long n = (long) red.size();
+    const long win = std::lround (0.1 * kAttackFs);
+    const double target = 0.632 * mean (red, n - win, win);
+    for (long i = step; i < n; ++i)
+        if (red[(size_t) i] >= target) return i - step;
+    return -1;
+}
+
+/** Standalone FET core ticked on the recorded level: the reference reduction (dB). */
+std::vector<double> referenceReduction (const std::vector<float>& level, int ratioIndex, float attackUs)
+{
+    dsp::FetCore core;
+    core.prepare (kAttackFs);
+    core.setParameters (ratioIndex, (double) attackUs, 250.0, -30.0, 40.0);
+    std::vector<double> ref (level.size());
+    for (size_t i = 0; i < level.size(); ++i)
+        ref[i] = -20.0 * std::log10 ((double) dsp::GrSmoother::gainFromAmount ((float) core.tick ((double) level[i])));
+    return ref;
+}
+
+double worstDiff (const std::vector<double>& a, const std::vector<double>& b, long from, long to, int shiftB = 0)
+{
+    double m = 0.0;
+    for (long i = from; i < to; ++i) m = std::max (m, std::abs (a[(size_t) i] - b[(size_t) (i - shiftB)]));
+    return m;
+}
+
+struct BandConfig { double tone; float fLo, fHi; const char* name; };
+constexpr BandConfig kAttackConfigs[] { { 1000.0, 300.0f, 3000.0f, "1 kHz / 300-3000 Hz" },
+                                        { 8000.0, 2000.0f, 16000.0f, "8 kHz / 2-16 kHz" } };
+} // namespace
+
+TEST_CASE ("M3-A correction A1 part 1: the band's FET gain equals a standalone core on the level it receives", "[m3a][plugin][correction][attack]")
+{
+    const long span = std::lround (0.05 * kAttackFs);
+    for (const auto& cfg : kAttackConfigs)
+        for (int ratio : { 0, 3 })
+            for (float attack : { 20.0f, 800.0f })
+            {
+                const auto run = runAttack (cfg.tone, cfg.fLo, cfg.fHi, ratio, attack, 0, {});
+                const auto red = reductionDb (run.applied);
+                const auto ref = referenceReduction (run.level, ratio, attack);
+                const double diff = worstDiff (red, ref, run.step, run.step + span);
+                const double shifted = worstDiff (red, ref, run.step, run.step + span, 1);
+                const long tBand = t63 (red, run.step), tRef = t63 (ref, run.step);
+                WARN ("A1-1 " << cfg.name << ", ratio index " << ratio << ", attack " << attack << " us: worst |band - reference| "
+                      << diff << " dB (shifted reference " << shifted << " dB); t63 band " << tBand << ", reference " << tRef << " samples");
+                CHECK (diff <= 0.001);
+                CHECK (tBand == tRef);
+                CHECK (tBand > 0);
+                CHECK (shifted > 0.001);   // method sensitivity: a 1-sample misalignment must show
+
+                ModelDiagnostics coarse;
+                coarse.coarseUpdate = 16;
+                const auto runC = runAttack (cfg.tone, cfg.fLo, cfg.fHi, ratio, attack, 0, coarse);
+                const auto redC = reductionDb (runC.applied);
+                const auto refC = referenceReduction (runC.level, ratio, attack);
+                const double diffC = worstDiff (redC, refC, runC.step, runC.step + span);
+                WARN ("A1-1 sensitivity, band coarse updates (16): worst |band - reference| " << diffC << " dB");
+                CHECK (diffC > 0.001);
+            }
+}
+
+namespace
+{
+struct LoopResult { long worstT63 = 0; double meanT63 = 0.0; double meanBuild = 0.0; std::vector<long> perPhase; };
+
+LoopResult loopTiming (int ratioIndex, float attackUs, const ModelDiagnostics& diag)
+{
+    LoopResult res;
+    double sum = 0.0, build = 0.0;
+    for (int phase = 0; phase < 16; ++phase)
+    {
+        const auto run = runAttack (8000.0, 2000.0f, 16000.0f, ratioIndex, attackUs, phase, diag);
+        const long t = t63 (reductionDb (run.applied), run.step);
+        // Detector build-up: first sample after the step where the recorded level reaches 63.2 %
+        // of its peak over the last 100 ms.
+        const long n = (long) run.level.size(), win = std::lround (0.1 * kAttackFs);
+        float peak = 0.0f;
+        for (long i = n - win; i < n; ++i) peak = std::max (peak, run.level[(size_t) i]);
+        long b = -1;
+        for (long i = run.step; i < n && b < 0; ++i)
+            if (run.level[(size_t) i] >= 0.632f * peak) b = i - run.step;
+        res.perPhase.push_back (t);
+        res.worstT63 = std::max (res.worstT63, t < 0 ? std::numeric_limits<long>::max() : t);
+        sum += (double) t;
+        build += (double) b;
+    }
+    res.meanT63 = sum / 16.0;
+    res.meanBuild = build / 16.0;
+    return res;
+}
+
+/** (b): every phase's t63 at 4:1 is 3x to 7x its t63 at 20:1. Returns the worst-placed ratio. */
+std::pair<double, double> scalingRange (const LoopResult& r4, const LoopResult& r20)
+{
+    double lo = 1.0e9, hi = 0.0;
+    for (size_t p = 0; p < r4.perPhase.size(); ++p)
+    {
+        const double q = (double) r4.perPhase[p] / std::max (1.0, (double) r20.perPhase[p]);
+        lo = std::min (lo, q);
+        hi = std::max (hi, q);
+    }
+    return { lo, hi };
+}
+} // namespace
+
+TEST_CASE ("M3-A correction A1 part 2: FET loop timing through the band (8 kHz carrier)", "[m3a][plugin][correction][attack]")
+{
+    const double ms = 1000.0 / kAttackFs;
+    const long bound = (long) std::floor (0.25e-3 * kAttackFs + 1.0e-9);   // 12 samples
+
+    SECTION ("(a) attack 20 us: worst t63 <= 0.25 ms at every ratio")
+    {
+        for (int ratio = 0; ratio < 4; ++ratio)
+        {
+            const auto res = loopTiming (ratio, 20.0f, {});
+            WARN ("A1-2a ratio index " << ratio << ": worst t63 " << res.worstT63 * ms << " ms, mean " << res.meanT63 * ms
+                  << " ms, detector build-up " << res.meanBuild * ms << " ms, mean t63 minus build-up " << (res.meanT63 - res.meanBuild) * ms << " ms");
+            CHECK (res.worstT63 <= bound);
+        }
+        ModelDiagnostics coarse;
+        coarse.coarseUpdate = 16;
+        bool controlFails = false;
+        for (int ratio = 0; ratio < 4; ++ratio)
+        {
+            const auto res = loopTiming (ratio, 20.0f, coarse);
+            WARN ("A1-2a negative control (coarse 16), ratio index " << ratio << ": worst t63 " << res.worstT63 * ms << " ms");
+            controlFails = controlFails || res.worstT63 > bound;
+        }
+        CHECK (controlFails);
+    }
+
+    SECTION ("(b) attack 800 us: t63 at 4:1 is 3x to 7x t63 at 20:1 at every phase")
+    {
+        const auto r4 = loopTiming (0, 800.0f, {});
+        const auto r20 = loopTiming (3, 800.0f, {});
+        const auto [lo, hi] = scalingRange (r4, r20);
+        WARN ("A1-2b 4:1 mean t63 " << r4.meanT63 * ms << " ms, 20:1 mean t63 " << r20.meanT63 * ms << " ms, build-up "
+              << r4.meanBuild * ms << " ms; per-phase ratio " << lo << " .. " << hi
+              << "; minus build-up " << (r4.meanT63 - r4.meanBuild) / std::max (1.0, r20.meanT63 - r20.meanBuild));
+        CHECK (lo >= 3.0);
+        CHECK (hi <= 7.0);
+
+        ModelDiagnostics ff;
+        ff.feedForward = true;
+        const auto f4 = loopTiming (0, 800.0f, ff);
+        const auto f20 = loopTiming (3, 800.0f, ff);
+        const auto [flo, fhi] = scalingRange (f4, f20);
+        WARN ("A1-2b negative control (feed-forward): per-phase ratio " << flo << " .. " << fhi);
+        CHECK ((flo < 3.0 || fhi > 7.0));
     }
 }

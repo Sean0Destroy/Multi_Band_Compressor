@@ -616,6 +616,11 @@ void DynamicsCore::runModelChunk (Band& b, int bi, const float* const* det, int 
                 level[1] = unlink * level[1] + link * loudest;
             }
 
+            if (levelTrace != nullptr)
+                for (int c = 0; c < nCh; ++c)
+                    if (float* dst = levelTrace->data[bi][c]; dst != nullptr && levelTrace->position + j < levelTrace->capacity)
+                        dst[levelTrace->position + j] = level[c];
+
             const float a = activityBuffer[j];
             const bool carrying = b.carryLeft > 0;
             for (int c = 0; c < nCh; ++c)

@@ -250,5 +250,10 @@ public:
     virtual void setGainTrace (GainTrace*) noexcept = 0;
     /** The gains as applied: after Overlap Blend's correction (setGainTrace records them before it). */
     virtual void setAppliedGainTrace (GainTrace*) noexcept {}
+    /** The level each FET / Opto core receives per sample (|d| after the detector filter and
+        linking), for the integrated attack method (SPEC 9.4). */
+    virtual void setModelLevelTrace (GainTrace*) noexcept {}
+    /** Test-only switches forwarded to every band's model cores (negative controls). */
+    virtual void setModelDiagnostics (const ModelDiagnostics&) noexcept {}
 };
 } // namespace tl::dsp
