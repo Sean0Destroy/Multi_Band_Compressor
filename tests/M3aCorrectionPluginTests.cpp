@@ -8,6 +8,8 @@
 #include <catch2/catch_test_macros.hpp>
 
 #include <algorithm>
+#include <bit>
+#include <cstdint>
 #include <cmath>
 #include <functional>
 #include <limits>
@@ -438,6 +440,22 @@ TEST_CASE ("M3-A correction C1: old state over an analog instance, saved model s
         setBand (b, 1, schema::band::model, (float) BandModel::OptoLeveler);   // different values before the load
         b.setStateInformation (saved.getData(), (int) saved.getSize());
         const auto ra = renderTone (a), rb = renderTone (b), rs = renderTone (src);
+        if (! bitIdentical (ra, rs) || ! bitIdentical (rb, rs))
+        {
+            // Diagnostics (macOS CI): which parameter values differ after the reload, to the bit.
+            WARN ("loaded instances identical to each other: " << bitIdentical (ra, rb));
+            for (auto* prm : src.getParameters())
+            {
+                const auto id = dynamic_cast<juce::AudioProcessorParameterWithID*> (prm)->paramID;
+                const float vs = src.getState().getRawParameterValue (id)->load();
+                const float va = a.getState().getRawParameterValue (id)->load();
+                const float vb = b.getState().getRawParameterValue (id)->load();
+                if (std::bit_cast<std::uint32_t> (vs) != std::bit_cast<std::uint32_t> (va) || std::bit_cast<std::uint32_t> (vs) != std::bit_cast<std::uint32_t> (vb))
+                    WARN (id << ": source " << juce::String::toHexString ((int) std::bit_cast<std::uint32_t> (vs)) << " (" << vs << "), loaded "
+                          << juce::String::toHexString ((int) std::bit_cast<std::uint32_t> (va)) << " / "
+                          << juce::String::toHexString ((int) std::bit_cast<std::uint32_t> (vb)) << " (" << va << ")");
+            }
+        }
         CHECK (bitIdentical (ra, rs));
         CHECK (bitIdentical (rb, rs));
         CHECK (a.getState().getRawParameterValue ("b2_optoMode")->load() == 1.0f);
