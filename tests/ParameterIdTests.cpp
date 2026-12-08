@@ -104,13 +104,50 @@ TEST_CASE ("Parameter manifest matches the golden file", "[ids]")
     CHECK (expected == actual);   // order, ids, types, ranges, intervals, choices, automatable, versionHint, vst3 ids
 }
 
+TEST_CASE ("The released enumeration (schema v1/v2) is a frozen prefix of the manifest", "[ids][correction]")
+{
+    // parameter_ids_v2_released.txt is the manifest of the last release before M3-A (main 478c7fa),
+    // copied verbatim and never regenerated (TL_UPDATE_GOLDEN does not touch it). Every one of its
+    // lines (index, id, name, type, range, default, choices, automation, versionHint, VST3 id) must
+    // be the live manifest's line at the same index; new parameters may only follow it.
+    const auto lines = [] (std::string text)
+    {
+        text.erase (std::remove (text.begin(), text.end(), '\r'), text.end());
+        std::vector<std::string> out;
+        std::istringstream in (text);
+        for (std::string l; std::getline (in, l);)
+            if (! l.empty() && l[0] != '#') out.push_back (l);
+        return out;
+    };
+    PluginProcessor p;
+    const auto live = lines (manifest (p));
+    std::ifstream f (std::string (TL_GOLDEN_DIR) + "/parameter_ids_v2_released.txt", std::ios::binary);
+    REQUIRE (f.good());
+    std::stringstream ss;
+    ss << f.rdbuf();
+    const auto released = lines (ss.str());
+
+    REQUIRE (released.size() == 248);
+    REQUIRE (live.size() > released.size());
+    for (size_t i = 0; i < released.size(); ++i)
+    {
+        INFO ("index " << i);
+        CHECK (live[i] == released[i]);
+    }
+    for (size_t i = released.size(); i < live.size(); ++i)
+    {
+        INFO (live[i]);
+        CHECK (live[i].substr (live[i].rfind ('|', live[i].rfind ('|') - 1) + 1, 1) == "3");   // appended rows are schema v3
+    }
+}
+
 TEST_CASE ("Parameter count, uniqueness and id hygiene", "[ids]")
 {
     PluginProcessor p;
-    constexpr int expectedCount = 248;   // 8 bands x 29 + 16 global
+    constexpr int expectedCount = 296;   // 8 bands x 35 + 16 global
     CHECK ((int) p.getParameters().size() == expectedCount);
     CHECK ((int) schema::allParams().size() == expectedCount);
-    CHECK (schema::bandParamsPerSlot() == 29);
+    CHECK (schema::bandParamsPerSlot() == 35);
 
     const std::regex pattern ("^[A-Za-z0-9_]{1,32}$");
     std::set<std::string> ids, lower;
@@ -133,13 +170,20 @@ TEST_CASE ("Parameter count, uniqueness and id hygiene", "[ids]")
         // Schema v1 parameters carry version hint 1; those added in v2 (band Width and Direction, Low Latency) carry 2.
         const auto endsWith = [&id] (const std::string& s) { return id.size() > s.size() && id.compare (id.size() - s.size(), s.size(), s) == 0; };
         const bool addedInV2 = endsWith ("_width") || endsWith ("_dynDir") || id == "lowLatency";
-        CHECK (withId->getVersionHint() == (addedInV2 ? 2 : 1));
+        // Schema v3 (M3-A band models) carry 3.
+        const bool addedInV3 = endsWith ("_model") || endsWith ("_fetRatio") || endsWith ("_fetAttack") || endsWith ("_fetRelease")
+                               || endsWith ("_optoMode") || endsWith ("_modelColour");
+        CHECK (withId->getVersionHint() == (addedInV3 ? 3 : addedInV2 ? 2 : 1));
         CHECK (param->getParameterIndex() == i++);
         CHECK (id == schema::allParams()[(size_t) param->getParameterIndex()].id);
     }
 
     CHECK (p.getBypassParameter() == p.getState().getParameter ("bypass"));
-    CHECK (p.getBypassParameter()->getParameterIndex() == expectedCount - 1);
+    // Released enumeration (schema v1/v2, 248 parameters) unchanged; v3 rows are appended after it.
+    constexpr int legacyCount = 8 * 29 + 16;
+    CHECK (p.getBypassParameter()->getParameterIndex() == legacyCount - 1);
+    for (int k = 0; k < (int) p.getParameters().size(); ++k)
+        CHECK ((dynamic_cast<juce::AudioProcessorParameterWithID*> (p.getParameters()[k])->getVersionHint() >= 3) == (k >= legacyCount));
 }
 
 TEST_CASE ("Non-automatable parameters are exactly the schema's", "[ids]")

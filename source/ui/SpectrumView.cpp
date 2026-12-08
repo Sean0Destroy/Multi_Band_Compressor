@@ -9,8 +9,10 @@ namespace tl::ui
 {
 namespace
 {
-constexpr float kLeftInset = 36.0f, kRightInset = 36.0f, kTopInset = 28.0f, kBottomInset = 18.0f;
+constexpr float kLeftInset = 36.0f, kRightInset = 36.0f, kTopInset = 6.0f, kBottomInset = 18.0f;
+constexpr float kTraceStepPixels = SpectrumView::traceStepPixels;
 constexpr float kCurveStepPixels = 2.0f;   // the shared curve and every band curve use the same columns
+constexpr float kReadoutHeight = 15.0f, kReadoutLeft = 150.0f, kReadoutChip = 8.0f, kReadoutGap = 8.0f;   // the band read-out strip, inside the plot's top headroom
 
 // Linear gain of a band at `db` through its mix (what the engine applies with that much gain).
 double blendGain (double db, double mix) noexcept
@@ -60,6 +62,8 @@ SpectrumView::SpectrumView (PluginProcessor& p) : processor (p)
                  && bp.makeupParam != nullptr && bp.widthParam != nullptr);
     }
     globalBypass = apvts.getRawParameterValue (schema::global::bypass);
+
+    clock = [] { return juce::Time::getMillisecondCounterHiRes(); };
 
     setTitle ("Spectrum display");
     setDescription ("Shows the input and output spectrum and the frequency range of every band. "
@@ -193,6 +197,7 @@ void SpectrumView::refresh (bool audioRunning)
         shown.gain = gain;
     }
 
+    updatePeakHover();
     repaint();
 }
 
@@ -534,7 +539,12 @@ void SpectrumView::endDrag()
     dragHit = {};
 }
 
-void SpectrumView::mouseDown (const juce::MouseEvent& e) { beginDrag (e.position); }
+void SpectrumView::mouseDown (const juce::MouseEvent& e)
+{
+    hoverPos.reset();     // editing: no dwell until the pointer moves again
+    resetPeakHover();
+    beginDrag (e.position);
+}
 void SpectrumView::mouseDrag (const juce::MouseEvent& e) { continueDrag (e.position); }
 void SpectrumView::mouseUp (const juce::MouseEvent&)     { endDrag(); }
 
@@ -547,11 +557,13 @@ void SpectrumView::mouseMove (const juce::MouseEvent& e)
         setMouseCursor (cursorFor (h.part));
         repaint();
     }
+    hoverAt (e.position);
 }
 
 void SpectrumView::mouseExit (const juce::MouseEvent&)
 {
     hover = {};
+    hoverExit();
     repaint();
 }
 
@@ -572,36 +584,53 @@ void SpectrumView::paint (juce::Graphics& g)
 {
     const auto plot = plotBounds();
 
-    // The four corners outside the rounded well: the same backdrop as the faceplate there.
+    // The display module's surface around the plot (the view sits inside that module), and the
+    // faceplate behind wherever the module's rounded corners leave the view uncovered.
     {
         const auto local = getLocalBounds().toFloat();
-        juce::Path corners;
-        corners.setUsingNonZeroWinding (false);
-        corners.addRectangle (local);
-        corners.addRoundedRectangle (local, theme::radiusWell);
-        juce::Graphics::ScopedSaveState save (g);
-        g.reduceClipRegion (corners);
-        if (auto* parent = getParentComponent())
-            theme::drawBackdrop (g, parent->getLocalBounds().toFloat() - getPosition().toFloat());
-        else
-            g.fillAll (theme::background);
+        const auto module = moduleBackdrop.isEmpty() ? local.expanded (4.0f) : moduleBackdrop;
+        juce::Path outside;
+        outside.setUsingNonZeroWinding (false);
+        outside.addRectangle (local);
+        outside.addRoundedRectangle (module, theme::radiusModule);
+        {
+            juce::Graphics::ScopedSaveState save (g);
+            g.reduceClipRegion (outside);
+            if (auto* parent = getParentComponent())
+                theme::drawBackdrop (g, parent->getLocalBounds().toFloat() - getPosition().toFloat());
+            else
+                g.fillAll (theme::panel);
+        }
+        // The module's surface, only in the four margins around the plot (the plot covers the
+        // rest): the same vertical gradient as theme::drawModule, whose lit top edge and border
+        // lie outside this view. Plain rectangles keep the 30 Hz repaint cheap.
+        g.setGradientFill (theme::moduleGradient (module, theme::analyzerSurface));
+        const auto inner = local.getIntersection (module.reduced (1.0f));
+        g.fillRect (inner.withBottom (plot.getY() - 1.0f));
+        g.fillRect (inner.withTop (plot.getBottom() + 1.0f));
+        g.fillRect (inner.withTop (plot.getY() - 1.0f).withBottom (plot.getBottom() + 1.0f).withRight (plot.getX() - 1.0f));
+        g.fillRect (inner.withTop (plot.getY() - 1.0f).withBottom (plot.getBottom() + 1.0f).withLeft (plot.getRight() + 1.0f));
     }
-    theme::drawWell (g, getLocalBounds().toFloat());
 
-    g.setColour (theme::textMid);
-    theme::drawTracked (g, juce::String::fromUTF8 ("SPECTRUM \xc2\xb7 BANDS"), { 14.0f, 6.0f, 300.0f, 16.0f },
-                        juce::Justification::centredLeft, theme::label (10.0f, 0.28f));
+    // The plot: one deep-navy rectangle with a hairline edge.
+    g.setColour (theme::plotBackground);
+    g.fillRoundedRectangle (plot, 3.0f);
+    g.setColour (theme::border.withAlpha (0.35f));
+    g.drawRoundedRectangle (plot.expanded (0.5f), 3.0f, 1.0f);
 
     drawGrid (g, plot);
 
     g.saveState();
     g.reduceClipRegion (plot.toNearestInt());
-    drawSpectrum (g, plot, analyzerIn, theme::textLow.withAlpha (0.55f), false);
-    drawSpectrum (g, plot, analyzerOut, theme::spectrum.withAlpha (0.85f), true);
+    drawSpectrum (g, plot, analyzerIn, theme::spectrumIn, false);
+    drawSpectrum (g, plot, analyzerOut, theme::spectrum, true);
+    drawSelectedRegion (g, plot);
     drawBands (g, plot);
     drawResponse (g, plot);
+    drawHandles (g);
     g.restoreState();
     drawReadout (g, plot);
+    drawPeakCallout (g);
 
     bool anyBand = false;
     for (const auto& b : bandsShown) anyBand = anyBand || b.used;
@@ -615,15 +644,17 @@ void SpectrumView::paint (juce::Graphics& g)
 
 void SpectrumView::drawGrid (juce::Graphics& g, juce::Rectangle<float> plot) const
 {
-    g.setFont (theme::mono (9.0f));
-    const juce::Colour gridLine = theme::gridLine;
+    // Readable axes on the module surface around the plot; restrained lines inside it.
+    g.setFont (theme::font (11.0f));
+    const juce::Colour gridLine = theme::gridLine.withAlpha (0.85f);
+    const juce::Colour axisText = theme::textMid.withAlpha (0.9f);
 
     for (double f : { 20.0, 50.0, 100.0, 200.0, 500.0, 1000.0, 2000.0, 5000.0, 10000.0, 20000.0 })
     {
         const float x = xForFrequency (f);
         g.setColour (gridLine);
         g.drawVerticalLine (juce::roundToInt (x), plot.getY(), plot.getBottom());
-        g.setColour (theme::textLow);
+        g.setColour (axisText);
         const auto label = f >= 1000.0 ? juce::String (f / 1000.0, 0) + "k" : juce::String (f, 0);
         g.drawText (label, juce::Rectangle<float> (x - 20.0f, plot.getBottom() + 2.0f, 40.0f, 14.0f), juce::Justification::centred, false);
     }
@@ -631,61 +662,123 @@ void SpectrumView::drawGrid (juce::Graphics& g, juce::Rectangle<float> plot) con
     for (double db : { 12.0, 0.0, -12.0, -24.0 })
     {
         const float y = yForResponseDb (db);
-        if (std::abs (db) < 1.0e-9)
-        {
-            // The zero line of the response, dashed.
-            g.setColour (theme::border);
-            for (float x = plot.getX(); x < plot.getRight(); x += 7.0f)
-                g.fillRect (x, (float) juce::roundToInt (y), juce::jmin (3.0f, plot.getRight() - x), 1.0f);
-        }
-        else
-        {
-            g.setColour (gridLine);
-            g.drawHorizontalLine (juce::roundToInt (y), plot.getX(), plot.getRight());
-        }
-        g.setColour (theme::textLow);
+        // The zero line of the response a shade clearer than the others, solid like them.
+        g.setColour (std::abs (db) < 1.0e-9 ? theme::lattice : gridLine);
+        g.drawHorizontalLine (juce::roundToInt (y), plot.getX(), plot.getRight());
+        g.setColour (axisText);
         g.drawText ((db > 0.0 ? "+" : "") + juce::String (db, 0), juce::Rectangle<float> (0.0f, y - 7.0f, kLeftInset - 5.0f, 14.0f),
                     juce::Justification::centredRight, false);
     }
 
     // Spectrum level scale (dBFS) on the right.
-    g.setColour (theme::textLow);
+    g.setColour (axisText);
     for (double db : { -24.0, -48.0, -72.0 })
         g.drawText (juce::String (db, 0), juce::Rectangle<float> (plot.getRight() + 4.0f, yForLevelDb (db) - 7.0f, kRightInset - 6.0f, 14.0f),
                     juce::Justification::centredLeft, false);
 }
 
-void SpectrumView::drawSpectrum (juce::Graphics& g, juce::Rectangle<float> plot, const analysis::SpectrumAnalyzer& a,
-                                 juce::Colour colour, bool fill) const
+void SpectrumView::fillTrace (const analysis::SpectrumAnalyzer& a, juce::Rectangle<float> plot, std::vector<float>& dbOut) const
 {
-    juce::Path path;
-    const float step = 2.0f;
-    bool started = false;
+    // One value per 2 px column: a tapered (biweight, (1 - u^2)^2) power average of the analyzer
+    // bins around the column's frequency. The window is +-11.5 % of the frequency (about the noise
+    // bandwidth of the former 1/6-octave box average) but never narrower than +-1.5 bins, and its weights change
+    // continuously with the column, so the trace has no held plateaus where a window holds one or
+    // two bins, and a tone rises and falls instead of being switched in and out. A flat spectrum
+    // reads its true level; bins and the FFT are untouched.
+    const int columns = (int) std::floor (plot.getWidth() / kTraceStepPixels) + 1;
+    dbOut.resize ((size_t) juce::jmax (0, columns));
+    const int bins = a.numBins();
+    if (bins < 3) { std::fill (dbOut.begin(), dbOut.end(), analysis::SpectrumAnalyzer::floorDb); return; }
 
-    for (float x = plot.getX(); x <= plot.getRight() + 0.5f; x += step)
+    binPower.resize ((size_t) bins);
+    for (int b = 0; b < bins; ++b)
+        binPower[(size_t) b] = std::exp (a.binLevelDb (b) * 0.23025851f);   // 10^(dB/10)
+
+    const double binHz = a.binFrequency (1);
+    const float floorPower = std::exp (analysis::SpectrumAnalyzer::floorDb * 0.23025851f);
+    for (int i = 0; i < columns; ++i)
     {
-        // 1/6-octave power average: readable on noise-like material, still shows tonal peaks.
-        const double f = frequencyForX (x);
-        const float y = juce::jlimit (plot.getY(), plot.getBottom(),
-                                      yForLevelDb ((double) a.averageLevelDb (f * 0.9439, f * 1.0595)));
-        if (! started) { path.startNewSubPath (x, y); started = true; }
-        else           path.lineTo (x, y);
+        const double f = frequencyForX (plot.getX() + (float) i * kTraceStepPixels);
+        const double half = juce::jmax (f * 0.1155, 1.5 * binHz);
+        const int b0 = juce::jmax (1, (int) std::ceil ((f - half) / binHz));
+        const int b1 = juce::jmin (bins - 1, (int) std::floor ((f + half) / binHz));
+        double sum = 0.0, weights = 0.0;
+        for (int b = b0; b <= b1; ++b)
+        {
+            const double u = ((double) b * binHz - f) / half;
+            const double v = 1.0 - u * u;
+            const double w = v * v;   // biweight taper: Hann-like, no trigonometry per bin
+            sum += w * (double) binPower[(size_t) b];
+            weights += w;
+        }
+        const float power = weights > 0.0 ? (float) (sum / weights) : floorPower;
+        dbOut[(size_t) i] = juce::jmax (analysis::SpectrumAnalyzer::floorDb, 10.0f * std::log10 (juce::jmax (power, 1.0e-30f)));
+    }
+}
+
+void SpectrumView::drawSpectrum (juce::Graphics& g, juce::Rectangle<float> plot, const analysis::SpectrumAnalyzer& a,
+                                 juce::Colour colour, bool isOutput) const
+{
+    fillTrace (a, plot, paintTrace);
+    if (paintTrace.size() < 2) return;
+
+    pathLine.clear();
+    for (size_t i = 0; i < paintTrace.size(); ++i)
+    {
+        const float x = plot.getX() + (float) i * kTraceStepPixels;
+        const float y = juce::jlimit (plot.getY(), plot.getBottom(), yForLevelDb ((double) paintTrace[i]));
+        if (i == 0) pathLine.startNewSubPath (x, y);
+        else        pathLine.lineTo (x, y);
     }
 
-    if (fill)
+    pathArea.clear();
+    pathArea.addPath (pathLine);
+    pathArea.lineTo (plot.getRight(), plot.getBottom());
+    pathArea.lineTo (plot.getX(), plot.getBottom());
+    pathArea.closeSubPath();
+
+    if (isOutput)
     {
-        juce::Path area (path);
-        area.lineTo (plot.getRight(), plot.getBottom());
-        area.lineTo (plot.getX(), plot.getBottom());
-        area.closeSubPath();
-        // Fading down from the trace to the floor of the plot.
-        g.setGradientFill (juce::ColourGradient (colour.withMultipliedAlpha (0.34f), 0.0f, path.getBounds().getY(),
-                                                 colour.withAlpha (0.0f), 0.0f, plot.getBottom(), false));
-        g.fillPath (area);
+        // Teal fill fading from the trace down to the floor of the plot.
+        const float top = pathLine.getBounds().getY();
+        const juce::ColourGradient fade (theme::spectrumFill.withAlpha (0.5f), 0.0f, top, theme::spectrumFill.withAlpha (0.03f), 0.0f, plot.getBottom(), false);
+        g.setGradientFill (fade);
+        g.fillPath (pathArea);
+
+        // Fine vertical texture inside the fill, fading with it: a hairline every 3 px from the
+        // trace down, brighter for its first stretch, fainter to the floor. Solid axis-aligned
+        // rectangles (a gradient fill per hairline measured ~6x the instructions; a stroked path
+        // more still).
+        const float nearDepth = plot.getHeight() * 0.22f;
+        const auto nearInk = colour.withAlpha (0.055f), farInk = colour.withAlpha (0.014f);
+        for (float x = plot.getX() + 1.5f; x < plot.getRight(); x += 3.0f)
+        {
+            const float pos = (x - plot.getX()) / kTraceStepPixels;
+            const size_t i0 = juce::jmin ((size_t) pos, paintTrace.size() - 2);
+            const float t = juce::jlimit (0.0f, 1.0f, pos - (float) i0);
+            const float db = paintTrace[i0] + t * (paintTrace[i0 + 1] - paintTrace[i0]);
+            const float y = juce::jlimit (plot.getY(), plot.getBottom(), yForLevelDb ((double) db)) + 1.0f;
+            if (plot.getBottom() - y <= 1.0f) continue;
+            const float split = juce::jmin (plot.getBottom(), y + nearDepth);
+            g.setColour (nearInk);
+            g.fillRect (juce::Rectangle<float> (x - 0.5f, y, 1.0f, split - y));
+            if (plot.getBottom() - split > 0.5f)
+            {
+                g.setColour (farInk);
+                g.fillRect (juce::Rectangle<float> (x - 0.5f, split, 1.0f, plot.getBottom() - split));
+            }
+        }
+    }
+    else
+    {
+        // The input sits behind, quieter: a faint violet fill and a thin line. Its position is
+        // the measurement; only colour and opacity set the hierarchy.
+        g.setColour (colour.withAlpha (0.06f));
+        g.fillPath (pathArea);
     }
 
-    g.setColour (colour);
-    g.strokePath (path, juce::PathStrokeType (fill ? 1.4f : 1.2f));
+    g.setColour (colour.withAlpha (isOutput ? 1.0f : 0.42f));
+    g.strokePath (pathLine, juce::PathStrokeType (isOutput ? 1.2f : 1.0f));
 }
 
 void SpectrumView::drawBands (juce::Graphics& g, juce::Rectangle<float> plot) const
@@ -701,19 +794,16 @@ void SpectrumView::drawBands (juce::Graphics& g, juce::Rectangle<float> plot) co
         const float dim = b.bypassed ? 0.4f : 1.0f;
         const float x0 = xForFrequency (juce::jmin (b.lo, b.hi)), x1 = xForFrequency (juce::jmax (b.lo, b.hi));
 
-        if (selected)
-        {
-            g.setColour (colour.withAlpha (0.05f * dim));
-            g.fillRect (juce::Rectangle<float> (x0, plot.getY(), juce::jmax (1.0f, x1 - x0), plot.getHeight()));
-        }
-
         // Edges: thin guides to grab (left/right arrows) to stretch or compress the band.
         for (auto part : { Part::LowEdge, Part::HighEdge })
         {
             const float x = part == Part::LowEdge ? x0 : x1;
             const bool hot = (hover.slot == slot && hover.part == part) || (dragActive && dragHit.slot == slot && dragHit.part == part);
-            g.setColour (colour.withAlpha ((hot ? 0.9f : selected ? 0.4f : 0.16f) * dim));
-            g.fillRect (juce::Rectangle<float> (x - (hot ? 1.0f : 0.5f), plot.getY(), hot ? 2.0f : 1.0f, plot.getHeight()));
+            // Shown only while pointed at or dragged: the selected band's edges are the amber lines
+            // (drawSelectedRegion), and permanent guides on every band read as stray grid lines.
+            if (! hot) continue;
+            g.setColour (colour.withAlpha (0.9f * dim));
+            g.fillRect (juce::Rectangle<float> (x - 1.0f, plot.getY(), 2.0f, plot.getHeight()));
         }
 
         // One band object, drawn on the shared curve: the static curve (this band at Makeup), the
@@ -757,16 +847,17 @@ void SpectrumView::drawBands (juce::Graphics& g, juce::Rectangle<float> plot) co
             // The dynamic area: shaded from the static curve to the Range limit, deeper towards the limit.
             const float y0 = yForResponseDb (withOthersDb (slot, centreHz (slot), b.staticGain));
             const float y1 = yForResponseDb (withOthersDb (slot, centreHz (slot), b.limitGain));
-            const float areaAlpha = (active ? 0.34f : selected ? 0.26f : 0.11f) * dim;
+            // Only the selected (or grabbed) band is tinted; the others read as their lines.
+            const float areaAlpha = (active ? 0.30f : selected ? 0.24f : 0.035f) * dim;
             if (std::abs (y1 - y0) > 0.5f)
                 g.setGradientFill (juce::ColourGradient (colour.withAlpha (areaAlpha * 0.35f), 0.0f, y0, colour.withAlpha (areaAlpha), 0.0f, y1, false));
             else
                 g.setColour (colour.withAlpha (areaAlpha));
             g.fillPath (area);
 
-            const juce::PathStrokeType thin (1.0f, juce::PathStrokeType::curved, juce::PathStrokeType::rounded);
-            g.setColour (colour.withAlpha ((selected || active ? 0.55f : 0.3f) * dim));
-            g.strokePath (limitCurve, thin);
+            // Each band's curve is a clear thin line in its slot colour.
+            g.setColour (colour.withAlpha ((selected || active ? 0.95f : 0.6f) * dim));
+            g.strokePath (limitCurve, juce::PathStrokeType (selected ? 1.5f : 1.1f, juce::PathStrokeType::curved, juce::PathStrokeType::rounded));
             // At Makeup 0 the static curve is the shared curve itself: only the dot marks it then.
             if (std::abs (b.makeupDb) >= 0.05)
             {
@@ -774,6 +865,35 @@ void SpectrumView::drawBands (juce::Graphics& g, juce::Rectangle<float> plot) co
                 g.strokePath (staticCurve, juce::PathStrokeType (selected ? 1.6f : 1.2f, juce::PathStrokeType::curved, juce::PathStrokeType::rounded));
             }
         }
+
+    }
+}
+
+void SpectrumView::drawSelectedRegion (juce::Graphics& g, juce::Rectangle<float> plot) const
+{
+    if (selectedSlot < 1 || selectedSlot > schema::kActiveSlots) return;
+    const auto& b = bandsShown[(size_t) selectedSlot - 1];
+    if (! b.used) return;
+    const float dim = b.bypassed ? 0.4f : 1.0f;
+    const float x0 = xForFrequency (juce::jmin (b.lo, b.hi)), x1 = xForFrequency (juce::jmax (b.lo, b.hi));
+    g.setColour (theme::spectrumAmber.withAlpha (0.10f * dim));
+    g.fillRect (juce::Rectangle<float> (x0, plot.getY(), juce::jmax (1.0f, x1 - x0), plot.getHeight()));
+    g.setColour (theme::spectrumAmber.withAlpha (0.85f * dim));
+    g.fillRect (juce::Rectangle<float> (x0 - 0.5f, plot.getY(), 1.0f, plot.getHeight()));
+    g.fillRect (juce::Rectangle<float> (x1 - 0.5f, plot.getY(), 1.0f, plot.getHeight()));
+}
+
+void SpectrumView::drawHandles (juce::Graphics& g) const
+{
+    for (int slot = 1; slot <= schema::kActiveSlots; ++slot)
+    {
+        const auto& b = bandsShown[(size_t) slot - 1];
+        if (! b.used) continue;
+
+        const auto colour = theme::slotColour (slot);
+        const bool selected = slot == selectedSlot;
+        const bool active = (dragActive && dragHit.slot == slot) || hover.slot == slot;
+        const float dim = b.bypassed ? 0.4f : 1.0f;
 
         // Arrow marker at the Range limit: a short bar with the direction the band acts in.
         {
@@ -796,28 +916,31 @@ void SpectrumView::drawBands (juce::Graphics& g, juce::Rectangle<float> plot) co
             const auto d = dotPosition (slot);
             const bool hot = (hover.slot == slot && hover.part == Part::Dot) || (dragActive && dragHit.slot == slot && dragHit.part == Part::Dot);
             const float r = dotRadius + (hot ? 1.5f : 0.0f);
+            const auto disc = juce::Rectangle<float> (2.0f * r, 2.0f * r).withCentre (d);
             if (hot || selected)
             {
-                g.setColour (colour.withAlpha (0.25f * dim));
-                g.fillEllipse (juce::Rectangle<float> (2.0f * r + 8.0f, 2.0f * r + 8.0f).withCentre (d));
+                // A soft halo; the selected band's in amber, as its region.
+                g.setColour ((selected ? theme::spectrumAmber : colour).withAlpha (0.28f * dim));
+                g.fillEllipse (disc.expanded (4.0f));
             }
             g.setColour (colour.withAlpha (dim));
-            g.fillEllipse (juce::Rectangle<float> (2.0f * r, 2.0f * r).withCentre (d));
-            g.setColour (selected || hot ? theme::textHi : theme::background);
-            g.drawEllipse (juce::Rectangle<float> (2.0f * r, 2.0f * r).withCentre (d), selected || hot ? 1.6f : 1.0f);
-            g.setColour (theme::background);
-            g.setFont (theme::mono (10.0f));
-            g.drawText (juce::String (slot), juce::Rectangle<float> (2.0f * r, 2.0f * r).withCentre (d), juce::Justification::centred, false);
+            g.fillEllipse (disc);
+            // A dark rim keeps the disc readable over bright traces; the selected one is ringed in amber.
+            g.setColour (selected ? theme::spectrumAmber.withAlpha (dim) : hot ? theme::textHi : theme::room.withAlpha (0.85f));
+            g.drawEllipse (disc.reduced (0.25f), selected || hot ? 1.8f : 1.4f);
+            g.setColour (theme::room);
+            g.setFont (theme::font (12.0f, true));
+            g.drawText (juce::String (slot), disc.translated (0.0f, 0.5f), juce::Justification::centred, false);
         }
     }
 }
 
-void SpectrumView::drawReadout (juce::Graphics& g, juce::Rectangle<float> plot) const
+std::optional<SpectrumView::ReadoutLayout> SpectrumView::bandReadoutLayout (juce::Rectangle<float> plot) const
 {
     const Hit h = dragActive && dragHit.slot != 0 ? dragHit : hover;
-    if (h.slot == 0) return;
+    if (h.slot == 0) return std::nullopt;
     const auto& b = bandsShown[(size_t) h.slot - 1];
-    if (! b.used) return;
+    if (! b.used) return std::nullopt;
 
     const auto signedDb = [] (double v) { return (v > 0.05 ? "+" : "") + juce::String (std::abs (v) < 0.05 ? 0.0 : v, 1) + " dB"; };
     const double octaves = std::log2 (juce::jmax (b.filterLo, b.filterHi) / juce::jmax (1.0e-3, juce::jmin (b.filterLo, b.filterHi)));
@@ -832,39 +955,57 @@ void SpectrumView::drawReadout (juce::Graphics& g, juce::Rectangle<float> plot) 
             : (b.dynamicsDb > 0.0 ? juce::String ("Up ") : juce::String ("Down ")) + juce::String (std::abs (b.dynamicsDb), 1) + " dB"
     };
 
-    // One line in the title strip above the plot, right-aligned, so it never covers the band
-    // being edited or the curves around it.
-    const auto font = theme::mono (11.0f);
+    ReadoutLayout l;
+    l.slot = h.slot;
     const auto colour = theme::slotColour (h.slot);
     const juce::String sep = juce::String::fromUTF8 ("  \xc2\xb7  ");
-    struct Piece { juce::String text; juce::Colour colour; };
-    std::vector<Piece> pieces;
     for (int i = 0; i < lines.size(); ++i)
     {
-        if (i > 0) pieces.push_back ({ sep, theme::textLow });
+        if (i > 0) l.pieces.push_back ({ sep, theme::textLow });
         const bool hot = (i == 1 && (h.part == Part::Body || h.part == Part::LowEdge || h.part == Part::HighEdge))
                       || (i == 3 && h.part == Part::Dot) || (i == 4 && h.part == Part::Arrow);
-        pieces.push_back ({ lines[i], i == 0 ? theme::textHi : hot ? colour : theme::textMid });
+        l.pieces.push_back ({ lines[i], i == 0 ? theme::textHi : hot ? colour : theme::textMid });
     }
 
+    // One line along the top of the plot (the +18..+12 dB headroom, where band curves rarely go),
+    // right-aligned on a backing, so it stays off the band being edited.
+    const auto font = theme::mono (11.0f);
     float total = 0.0f;
-    for (auto& piece : pieces) total += theme::textWidth (font, piece.text);
-    const float chip = 8.0f, gap = 8.0f, height = 16.0f;
-    const float right = plot.getRight();
-    const float left = juce::jmax (plot.getX() + 150.0f, right - total - chip - gap);
-    const float top = plot.getY() - kTopInset + 6.0f;
+    for (auto& piece : l.pieces) total += theme::textWidth (font, piece.text);
+    l.right = plot.getRight() - 6.0f;
+    l.left = juce::jmax (plot.getX() + kReadoutLeft, l.right - total - kReadoutChip - kReadoutGap);
+    l.top = plot.getY() + 3.0f;
+    l.backing = juce::Rectangle<float> (l.left - 6.0f, l.top - 1.0f, l.right - l.left + 12.0f, kReadoutHeight + 2.0f);
+    return l;
+}
 
-    g.setColour (colour);
-    g.fillRect (juce::Rectangle<float> (left, top + (height - chip) / 2.0f, chip, chip));
+juce::Rectangle<float> SpectrumView::getBandReadoutBounds() const
+{
+    const auto l = bandReadoutLayout (plotBounds());
+    return l.has_value() ? l->backing : juce::Rectangle<float>();
+}
+
+void SpectrumView::drawReadout (juce::Graphics& g, juce::Rectangle<float> plot) const
+{
+    const auto l = bandReadoutLayout (plot);
+    if (! l.has_value()) return;
+
+    const auto font = theme::mono (11.0f);
+    const float height = kReadoutHeight;
+    g.setColour (theme::plotBackground.withAlpha (0.8f));
+    g.fillRoundedRectangle (l->backing, 3.0f);
+
+    g.setColour (theme::slotColour (l->slot));
+    g.fillRect (juce::Rectangle<float> (l->left, l->top + (height - kReadoutChip) / 2.0f, kReadoutChip, kReadoutChip));
 
     g.setFont (font);
-    float x = left + chip + gap;
-    for (auto& piece : pieces)
+    float x = l->left + kReadoutChip + kReadoutGap;
+    for (auto& piece : l->pieces)
     {
         const float pw = theme::textWidth (font, piece.text);
-        if (x + pw > right + 0.5f) break;
+        if (x + pw > l->right + 0.5f) break;
         g.setColour (piece.colour);
-        g.drawText (piece.text, juce::Rectangle<float> (x, top, pw + 1.0f, height), juce::Justification::centredLeft, false);
+        g.drawText (piece.text, juce::Rectangle<float> (x, l->top, pw + 1.0f, height), juce::Justification::centredLeft, false);
         x += pw;
     }
 }
@@ -886,4 +1027,251 @@ void SpectrumView::drawResponse (juce::Graphics& g, juce::Rectangle<float> plot)
     g.setColour (theme::accent);
     g.strokePath (curve, juce::PathStrokeType (2.0f, juce::PathStrokeType::curved, juce::PathStrokeType::rounded));
 }
+// ---- Peak call-out ----------------------------------------------------------------------------
+namespace
+{
+constexpr float kPeakReachPixels = 24.0f;       // the peak must lie within this many px of the pointer
+constexpr float kPeakProminenceDb = 6.0f;
+constexpr float kPeakFloorDb = -90.0f;
+constexpr float kDiamondHalf = 4.5f, kLeaderDx = 11.0f, kLeaderDy = 13.0f;
+}
+
+void SpectrumView::setClockForTesting (std::function<double()> millisecondClock)
+{
+    clock = millisecondClock ? std::move (millisecondClock) : [] { return juce::Time::getMillisecondCounterHiRes(); };
+    resetPeakHover();
+}
+
+void SpectrumView::hoverAt (juce::Point<float> p)
+{
+    hoverPos = p;
+    updatePeakHover();
+}
+
+void SpectrumView::hoverExit()
+{
+    hoverPos.reset();
+    resetPeakHover();
+}
+
+void SpectrumView::resetPeakHover()
+{
+    const bool wasVisible = isPeakCalloutVisible();
+    peakHover.reset();
+    calloutSuppressed = false;
+    calloutBounds = {};
+    if (wasVisible) repaint();
+}
+
+std::optional<PeakHover::Peak> SpectrumView::findPeakNear (juce::Point<float> pointer, juce::Rectangle<float> plot)
+{
+    fillTrace (analyzerOut, plot, hoverTrace);
+    const int n = (int) hoverTrace.size();
+    if (n < 3) return std::nullopt;
+
+    float loudest = -1.0e9f;
+    for (float v : hoverTrace)
+    {
+        if (! std::isfinite (v)) return std::nullopt;
+        loudest = juce::jmax (loudest, v);
+    }
+    if (loudest <= kPeakFloorDb) return std::nullopt;   // silence
+
+    const int first = juce::jmax (1, (int) std::ceil ((pointer.x - kPeakReachPixels - plot.getX()) / kTraceStepPixels));
+    const int last = juce::jmin (n - 2, (int) std::floor ((pointer.x + kPeakReachPixels - plot.getX()) / kTraceStepPixels));
+
+    // Frequency from the analyzer bins: the highest bin under the trace column, refined by a
+    // parabola through the dB of that bin and its two neighbours.
+    const auto& a = analyzerOut;
+    const auto refinedHz = [&] (int column)
+    {
+        const int last_bin = a.numBins() - 1;
+        const double fs = a.sampleRate();
+        const double binsPerHz = (double) (2 * last_bin) / fs;
+        const double fc = frequencyForX (plot.getX() + (float) column * kTraceStepPixels);
+        int kLo = (int) std::ceil (fc * 0.9439 * binsPerHz), kHi = (int) std::floor (fc * 1.0595 * binsPerHz);
+        if (kLo > kHi) kLo = kHi = (int) std::lround (fc * binsPerHz);
+        kLo = juce::jlimit (1, last_bin - 1, kLo);
+        kHi = juce::jlimit (kLo, last_bin - 1, kHi);
+        int k = kLo;
+        for (int b = kLo; b <= kHi; ++b)
+            if (a.binLevelDb (b) > a.binLevelDb (k)) k = b;
+
+        const double ym = (double) a.binLevelDb (k - 1), y0 = (double) a.binLevelDb (k), yp = (double) a.binLevelDb (k + 1);
+        const double denom = ym - 2.0 * y0 + yp;
+        const double delta = denom < -1.0e-9 ? juce::jlimit (-0.5, 0.5, 0.5 * (ym - yp) / denom) : 0.0;
+        return juce::jlimit (minHz, juce::jmax (minHz, juce::jmin (maxHz, fs * 0.5)), fs * ((double) k + delta) / (double) (2 * last_bin));
+    };
+
+    // Eligible peaks within reach: nearest to the pointer wins (a tie goes to the louder one). While
+    // a dwell is running and the pointer is still within its jitter radius, a candidate within the
+    // hysteresis of its identity is preferred, so a louder or similar neighbour cannot take the
+    // dwell over. A meaningful pointer move ends that preference: the nearest peak is picked afresh.
+    const bool tracking = peakHover.state() != PeakHover::State::Idle && peakHover.identityHz() > 0.0
+                       && pointer.getDistanceFrom (peakHover.anchor()) <= PeakHover::jitterPx;
+    struct Candidate { int column = -1; float distance = 0.0f; double hz = 0.0; bool sticky = false; };
+    Candidate best;
+    for (int i = first; i <= last; ++i)
+    {
+        const float v = hoverTrace[(size_t) i];
+        if (v <= kPeakFloorDb || ! (v >= hoverTrace[(size_t) i - 1] && v > hoverTrace[(size_t) i + 1])) continue;
+
+        // Prominence: how far the trace falls on each side before it rises above this peak again.
+        float leftMin = v, rightMin = v;
+        for (int j = i - 1; j >= 0 && hoverTrace[(size_t) j] <= v; --j) leftMin = juce::jmin (leftMin, hoverTrace[(size_t) j]);
+        for (int j = i + 1; j < n && hoverTrace[(size_t) j] <= v; ++j) rightMin = juce::jmin (rightMin, hoverTrace[(size_t) j]);
+        if (v - juce::jmax (leftMin, rightMin) < kPeakProminenceDb) continue;
+
+        Candidate c;
+        c.column = i;
+        c.distance = std::abs (plot.getX() + (float) i * kTraceStepPixels - pointer.x);
+        c.hz = refinedHz (i);
+        c.sticky = tracking && std::abs (std::log2 (c.hz / peakHover.identityHz())) <= PeakHover::hysteresisOctaves;
+
+        bool better = best.column < 0;
+        if (! better)
+        {
+            if (c.sticky != best.sticky) better = c.sticky;
+            else if (std::abs (c.distance - best.distance) > 0.01f) better = c.distance < best.distance;
+            else better = v > hoverTrace[(size_t) best.column];
+        }
+        if (better) best = c;
+    }
+    if (best.column < 0) return std::nullopt;
+
+    return PeakHover::Peak { best.hz, hoverTrace[(size_t) best.column] };
+}
+
+void SpectrumView::updatePeakHover()
+{
+    const auto plot = plotBounds();
+    const bool wasShown = isPeakCalloutVisible();
+
+    std::optional<juce::Point<float>> pointer = hoverPos;
+    if (pointer.has_value())
+    {
+        const auto hit = hitTestAt (*pointer);
+        const bool bandHit = hit.slot != 0 && (bandBodyBlocksPeakHover || hit.part != Part::Body);
+        if (dragActive || ! plot.contains (*pointer) || bandHit)
+            pointer.reset();
+    }
+
+    std::optional<PeakHover::Peak> peak;
+    if (pointer.has_value())
+        peak = findPeakNear (*pointer, plot);
+
+    peakHover.update (pointer, clock(), peak);
+
+    if (peakHover.isVisible())
+    {
+        const double hz = peakHover.target().hz;
+        // The diamond sits on the drawn trace at the refined frequency.
+        const double t = (double) (xForFrequency (hz) - plot.getX()) / (double) kTraceStepPixels;
+        const size_t idx = (size_t) juce::jlimit (0, (int) hoverTrace.size() - 1, (int) std::lround (t));
+        const auto oldBounds = wasShown ? calloutBounds : juce::Rectangle<float>();
+        const auto oldLabel = calloutLabel;
+        calloutLabel = fmt::toText (fmt::Unit::Hz, hz);
+        calloutSuppressed = ! layoutCallout (plot, xForFrequency (hz), yForLevelDb ((double) hoverTrace[idx]));
+        if (calloutSuppressed) calloutBounds = {};
+        // Repaint only where the call-out was or now is, and only when it changed.
+        if (calloutBounds != oldBounds || calloutLabel != oldLabel)
+            repaint (oldBounds.getUnion (calloutBounds).expanded (3.0f).getSmallestIntegerContainer());
+    }
+    else
+    {
+        calloutSuppressed = false;
+        if (wasShown)
+        {
+            calloutBounds = {};
+            repaint();
+        }
+    }
+}
+
+bool SpectrumView::layoutCallout (juce::Rectangle<float> plot, float peakX, float peakY)
+{
+    const auto font = theme::font (13.0f);   // light sans, as the hover style reference
+    const float textW = theme::textWidth (font, calloutLabel) + 6.0f, textH = 17.0f;
+
+    const auto diamond = juce::Point<float> (juce::jlimit (plot.getX() + kDiamondHalf + 1.0f, plot.getRight() - kDiamondHalf - 1.0f, peakX),
+                                             juce::jlimit (plot.getY() + kDiamondHalf + 1.0f, plot.getBottom() - kDiamondHalf - 1.0f, peakY));
+
+    // Candidate placements, preferred first: up-right (as in the reference), then the flips.
+    struct Layout { juce::Point<float> end; juce::Rectangle<float> text; juce::Rectangle<float> all; };
+    const auto make = [&] (float sx, float sy, float scale)
+    {
+        Layout l;
+        l.end = { diamond.x + sx * kLeaderDx * scale, diamond.y + sy * kLeaderDy * scale };
+        const float cy = l.end.y + sy * 2.0f;
+        l.text = sx > 0.0f ? juce::Rectangle<float> (l.end.x + 3.0f, cy - textH * 0.5f, textW, textH)
+                           : juce::Rectangle<float> (l.end.x - 3.0f - textW, cy - textH * 0.5f, textW, textH);
+        l.all = l.text.getUnion (juce::Rectangle<float> (diamond.x - kDiamondHalf, diamond.y - kDiamondHalf, 2.0f * kDiamondHalf, 2.0f * kDiamondHalf))
+                      .getUnion (juce::Rectangle<float> (l.end.x, l.end.y, 0.0f, 0.0f).expanded (0.5f));
+        return l;
+    };
+    // The band read-out, when one is up: the same layout drawReadout paints, with a margin.
+    const auto readout = bandReadoutLayout (plot);
+    const auto readoutArea = readout.has_value() ? readout->backing.expanded (3.0f) : juce::Rectangle<float>();
+    const auto collides = [&] (const Layout& l)
+    {
+        if (! readoutArea.isEmpty() && l.all.intersects (readoutArea))
+            return true;
+        for (int slot = 1; slot <= schema::kActiveSlots; ++slot)
+        {
+            if (! bandsShown[(size_t) slot - 1].used) continue;
+            if (l.all.expanded (3.0f).intersects (juce::Rectangle<float> (2.0f * dotRadius + 6.0f, 2.0f * dotRadius + 6.0f).withCentre (dotPosition (slot)))
+                || l.all.expanded (3.0f).intersects (juce::Rectangle<float> (20.0f, 18.0f).withCentre (arrowPosition (slot))))
+                return true;
+        }
+        return false;
+    };
+
+    // Try the four diagonals at growing leader lengths; only a layout fully inside the plot and
+    // clear of every used band's dot and arrow is accepted. None: nothing is drawn this update.
+    const Layout* chosen = nullptr;
+    std::array<Layout, 12> options;
+    size_t count = 0;
+    for (const float scale : { 1.0f, 1.6f, 2.4f })
+        for (const auto& [sx, sy] : { std::pair { 1.0f, -1.0f }, std::pair { -1.0f, -1.0f }, std::pair { 1.0f, 1.0f }, std::pair { -1.0f, 1.0f } })
+            options[count++] = make (sx, sy, scale);
+    for (const auto& l : options)
+        if (plot.contains (l.all) && ! collides (l)) { chosen = &l; break; }
+    if (chosen == nullptr)
+    {
+        calloutBounds = {};
+        return false;
+    }
+
+    calloutDiamond = diamond;
+    calloutLeaderEnd = chosen->end;
+    calloutText = chosen->text;
+    calloutBounds = chosen->all;
+    return true;
+}
+
+void SpectrumView::drawPeakCallout (juce::Graphics& g) const
+{
+    if (! isPeakCalloutVisible() || calloutBounds.isEmpty()) return;
+
+    const auto ink = theme::spectrumCallout;
+    // Leader: from the diamond's corner to the text.
+    const auto towards = calloutLeaderEnd - calloutDiamond;
+    const float len = std::sqrt (towards.x * towards.x + towards.y * towards.y);
+    const auto start = len > 0.0f ? calloutDiamond + towards * (kDiamondHalf / len) : calloutDiamond;
+    g.setColour (ink.withAlpha (0.7f));
+    g.drawLine (juce::Line<float> (start, calloutLeaderEnd), 1.0f);
+
+    juce::Path diamond;
+    diamond.addQuadrilateral (calloutDiamond.x, calloutDiamond.y - kDiamondHalf, calloutDiamond.x + kDiamondHalf, calloutDiamond.y,
+                              calloutDiamond.x, calloutDiamond.y + kDiamondHalf, calloutDiamond.x - kDiamondHalf, calloutDiamond.y);
+    g.setColour (theme::background.withAlpha (0.55f));
+    g.fillPath (diamond);
+    g.setColour (ink);
+    g.strokePath (diamond, juce::PathStrokeType (1.2f));
+
+    g.setFont (theme::font (13.0f));
+    g.setColour (ink);
+    g.drawText (calloutLabel, calloutText, juce::Justification::centred, false);
+}
+
 } // namespace tl::ui

@@ -2,6 +2,7 @@
 
 #include <cstdint>
 
+#include "AnalogModels.h"
 #include "BandDetector.h"
 #include "EdgeSmoother.h"
 #include "GainComputer.h"
@@ -13,6 +14,7 @@
 namespace tl::dsp
 {
 inline constexpr double kSourceFadeSeconds = 0.005;   // main <-> external detector source crossfade
+inline constexpr double kDirectionCarrySeconds = 0.020; // model switch to/from Direction Up: gain carry fade (SPEC 9.2)
 
 // Timing character (see BandSettings).
 inline constexpr double kFreqReleaseReferenceHz = 1000.0;   // band centre at which the release is unchanged
@@ -98,6 +100,24 @@ public:
     /** True if those two lanes are mid and side (to be decoded to left / right). */
     bool listenIsMidSide() const noexcept { return listenMidSide; }
 
+    // ---- Band models (M3-A) -------------------------------------------------------------------
+    /** Model whose dynamics ran in the last chunk. */
+    BandModel model (int band) const noexcept { return bands[band].model; }
+    /** True if the band's model colour may be non-zero in the last chunk (or was within the
+        neutral hold): the engine then runs the colour with modelColourCurve() and modelDrive(). */
+    bool modelColourActive (int band) const noexcept { return bands[band].colourActive; }
+    /** The model whose colour curve is in effect (changed only after the drive was 0 for the hold). */
+    BandModel modelColourCurve (int band) const noexcept { return bands[band].colourModel; }
+    /** Colour drive per lane and sample of the last chunk (amount x activity x band mix x depth). */
+    float* mutableModelDrive (int band, int lane) noexcept { return driveBuffer[band][lane]; }
+    const float* modelDrive (int band, int lane) const noexcept { return driveBuffer[band][lane]; }
+    /** Reduction (dB) the band's model reached on `lane` at the end of the last chunk. */
+    double modelReductionDb (int band, int lane) const noexcept;
+    /** Test hook: negative-control switches for every model core (never used by the plugin). */
+    void setModelDiagnostics (const ModelDiagnostics&) noexcept;
+    /** Test hook (SPEC 9.4): records the model cores' input level; nullptr in the plugin. */
+    void setLevelTrace (GainTrace* t) noexcept { levelTrace = t; }
+
     /** True if the band's lanes are mid/side (stereo input and a Mid, Side or Mid/Side mode). */
     bool isMidSide (int band) const noexcept               { return bands[band].midSide; }
     int numSegments() const noexcept                       { return segmentCount; }
@@ -167,11 +187,34 @@ private:
         float coeffLo = -1.0f, coeffHi = -1.0f;    // clamped log2 band edges on the grid
         float detLo = -1.0f, detHi = -1.0f;        // clamped log2 detector edges hp/lp were made from
         float attackMs = -1.0f, releaseMs = -1.0f, rmsMs = -1.0f;
+
+        // Band model (M3-A). Precision runs the stages above; the others run their own core per lane.
+        BandModel model = BandModel::Precision;           // in effect
+        FetCore fet[kMaxChannels];
+        OptoCore opto[kMaxChannels];
+        LinearRamp colour;                                 // model colour amount 0..1 (20 ms)
+        BandModel colourModel = BandModel::Precision;     // curve in effect
+        int colourZeroRun = 0;                             // samples with the colour amount exactly 0 (capped)
+        bool colourActive = false;
+
+        // Direction carry (SPEC 9.2): a switch between a model and a Precision band set to
+        // Direction Up leaves a gain the new side cannot continue (models only cut). That gain
+        // difference is carried on the band's wet gain and faded out linearly in dB.
+        double carryDb[kMaxChannels] {}, carryStep[kMaxChannels] {};
+        int carryLeft = 0;
     };
+
+    void switchModel (Band&, BandModel to, float wasAdaptive, bool wasUp) noexcept;
+    void runModelChunk (Band&, int bi, const float* const* det, int nCh, int n, std::uint64_t pos,
+                        float link, float unlink, bool listening, float* lowest) noexcept;
+    void runModelColour (Band&, int bi, int nCh, int n) noexcept;
 
     void updateCoefficients (Band&, bool force) noexcept;
     void updateActivityTarget (Band&) noexcept;
     static void resetBandState (Band&) noexcept;
+    /** Wet-gain factor of the direction carry for lane c (1 when none). */
+    static float carryGain (const Band& b, int c) noexcept;
+    static void advanceCarry (Band&) noexcept;
     /** Fills detA/detB (or points them at the inputs) with the two detector lane signals. */
     void buildDetectorInput (Band&, const float* const* mainIn, int nCh,
                              const float* const* sidechainIn, int nSc, int n,
@@ -191,7 +234,11 @@ private:
     float sourceBuffer[kChunk] {};
     float detA[kChunk] {}, detB[kChunk] {};
     float listenBuffer[kMaxChannels][kChunk] {};
+    float driveBuffer[kMaxBands][kMaxChannels][kChunk] {};
+    float amountBuffer[kMaxChannels][kChunk] {};
+    float colourBuffer[kChunk] {};
     int listenBand = -1;
+    GainTrace* levelTrace = nullptr;
     bool listenMidSide = false;
     float minGrGain[kMaxBands][kMaxChannels] {};
     Segment segments[kMaxBands][kMaxSegments] {};

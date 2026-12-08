@@ -20,6 +20,7 @@ inline constexpr int kActiveSlots   = 8;    // slots that exist as parameters to
 inline constexpr int kTopologySlots = 16;   // topology / scRef are 16-slot ready
 inline constexpr int kVersionHint   = 1;    // every parameter of schema v1
 inline constexpr int kVersionHint2  = 2;    // parameters added in schema v2 (band width, direction, Low Latency)
+inline constexpr int kVersionHint3  = 3;    // parameters added in schema v3 (M3-A band models: FET Classic, Opto Leveler)
 
 enum class Kind { Float, Bool, Choice, Int };
 enum class Scale { Linear, Log, Skew };     // Skew: setSkewForCentre (ParamSpec::centre)
@@ -62,6 +63,13 @@ namespace band   // per-band suffixes: id = "b{slot}_" + suffix
     inline constexpr const char* character = "character";
     inline constexpr const char* width = "width";       // schema v2: band filter width, % of the edges' span
     inline constexpr const char* dynDir = "dynDir";     // schema v2: Down (compress) or Up (expand above threshold)
+    // schema v3 (M3-A): the band's compressor model and the models' own controls
+    inline constexpr const char* model = "model";           // Precision / FET Classic / Opto Leveler
+    inline constexpr const char* fetRatio = "fetRatio";     // FET Classic: 4 / 8 / 12 / 20
+    inline constexpr const char* fetAttack = "fetAttack";   // FET Classic attack, microseconds
+    inline constexpr const char* fetRelease = "fetRelease"; // FET Classic release, milliseconds
+    inline constexpr const char* optoMode = "optoMode";     // Opto Leveler: Compress / Limit
+    inline constexpr const char* modelColour = "modelColour"; // the model's own colour, %
 }
 
 namespace global

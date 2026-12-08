@@ -1,0 +1,4 @@
+#!/bin/bash
+# stand-in for sudo: -v succeeds, anything else runs as the current user
+if [ "${1:-}" = "-v" ]; then exit 0; fi
+exec "$@"

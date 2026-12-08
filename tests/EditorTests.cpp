@@ -111,9 +111,11 @@ std::vector<juce::String> interactiveIds (juce::Component& root)
 }
 
 // The band parameters the engine implements today (PluginProcessor::readEngineSettings).
-const std::vector<const char*> kColumnSuffixes { schema::band::bypass, schema::band::thresh, schema::band::ratio,
-                                                 schema::band::attack, schema::band::release };
-const std::vector<const char*> kInspectorSuffixes { schema::band::fLo, schema::band::fHi, schema::band::width, schema::band::knee,
+// The compact band card carries the band's bypass and its compressor model (the same model
+// parameter as the inspector's switch); its dynamics live in the inspector.
+const std::vector<const char*> kColumnSuffixes { schema::band::bypass, schema::band::model };
+const std::vector<const char*> kInspectorSuffixes { schema::band::thresh, schema::band::ratio, schema::band::attack, schema::band::release,
+                                                    schema::band::fLo, schema::band::fHi, schema::band::width, schema::band::knee,
                                                     schema::band::range, schema::band::makeup, schema::band::mix,
                                                     schema::band::character,
                                                     schema::band::stereoMode, schema::band::dynDir, schema::band::link,
@@ -121,7 +123,9 @@ const std::vector<const char*> kInspectorSuffixes { schema::band::fLo, schema::b
                                                     schema::band::scSource, schema::band::scMode, schema::band::scRef,
                                                     schema::band::scLo, schema::band::scHi, schema::band::scChan,
                                                     schema::band::lookahead, schema::band::adaptRel, schema::band::freqRel, schema::band::transient, schema::band::adaptRel,
-                                                    schema::band::freqRel, schema::band::transient };
+                                                    schema::band::freqRel, schema::band::transient,
+                                                    schema::band::model, schema::band::fetRatio, schema::band::fetAttack,
+                                                    schema::band::fetRelease, schema::band::optoMode, schema::band::modelColour };
 const std::vector<const char*> kGlobalIds { schema::global::bypass, schema::global::inGain,
                                             schema::global::mix, schema::global::outGain,
                                             schema::global::autoGain, schema::global::clipMode,
@@ -206,7 +210,8 @@ TEST_CASE ("Editor binding audit: every widget is a parameter or a documented ac
                                                "action_presetPrevious", "action_presetNext", "action_presetMenu",
                                                "action_presetSave", "action_abA", "action_abB",
                                                "action_inspectorTab_band", "action_inspectorTab_detector",
-                                               "action_inspectorTab_timing", "action_soloBand", "action_listenBand" };
+                                               "action_inspectorTab_timing", "action_soloBand", "action_listenBand",
+                                               "action_viewSpectrum", "action_viewDynamics", "action_viewSidechain" };
     for (int slot = 1; slot <= schema::kActiveSlots; ++slot)
     {
         documentedActions.insert ("action_removeBand_" + juce::String (slot));
@@ -532,8 +537,8 @@ TEST_CASE ("Editor columns are ordered by frequency while identity stays with th
     // Geometry follows the order; widgets keep their slot's parameters.
     CHECK (ed.getColumn (2).getX() < ed.getColumn (3).getX());
     CHECK (ed.getColumn (3).getX() < ed.getColumn (1).getX());
-    CHECK (findById (ed.getColumn (1), juce::String (id (1, schema::band::thresh))) != nullptr);
-    CHECK (findById (ed.getColumn (2), juce::String (id (2, schema::band::thresh))) != nullptr);
+    CHECK (findById (ed.getColumn (1), juce::String (id (1, schema::band::bypass))) != nullptr);
+    CHECK (findById (ed.getColumn (2), juce::String (id (2, schema::band::bypass))) != nullptr);
     for (int slot : { 1, 2, 3 })
         CHECK (findById (ed.getColumn (slot), "action_removeBand_" + juce::String (slot)) != nullptr);
 }
@@ -573,6 +578,7 @@ TEST_CASE ("Editor: every control is labelled for the parameter it changes", "[u
     CHECK (control<juce::Button> (ed, schema::global::bypass).getTitle() == "Plugin Bypass");
 
     // The visible caption next to a knob says the same thing as its parameter name.
+    ed.selectSlot (1);                                   // band 1's dynamics are in the inspector
     for (auto* suffix : { schema::band::thresh, schema::band::ratio, schema::band::attack, schema::band::release })
     {
         auto& slider = control<juce::Slider> (ed, id (1, suffix));
@@ -590,9 +596,9 @@ TEST_CASE ("Editor: every control is labelled for the parameter it changes", "[u
     std::vector<juce::Label*> valueBoxes;
     collect (thresh, valueBoxes);
     REQUIRE (valueBoxes.size() == 1u);
-    // The strip's knob values are DM Mono at 10 px.
-    CHECK (valueBoxes[0]->getFont().getTypefaceName() == ui::theme::valueFont (10.0f).getTypefaceName());
-    CHECK_THAT ((double) valueBoxes[0]->getFont().getHeight(), WithinAbs ((double) ui::theme::valueFont (10.0f).getHeight(), 0.01));
+    // The inspector's large knob values are DM Mono at 13 px.
+    CHECK (valueBoxes[0]->getFont().getTypefaceName() == ui::theme::valueFont (13.0f).getTypefaceName());
+    CHECK_THAT ((double) valueBoxes[0]->getFont().getHeight(), WithinAbs ((double) ui::theme::valueFont (13.0f).getHeight(), 0.01));
     CHECK (valueBoxes[0]->findColour (juce::Label::outlineColourId).isTransparent());
 
     // Unreadable typed text keeps the current value instead of jumping to zero.
@@ -630,8 +636,8 @@ TEST_CASE ("Editor: selection by mouse and keyboard button; removing another ban
         column.mouseDown (e);
     };
 
-    // A click on a knob of another column selects that band ...
-    mouseDownOn (ed.getColumn (3), control<juce::Slider> (ed, id (3, schema::band::ratio)));
+    // A click on a control of another card selects that band ...
+    mouseDownOn (ed.getColumn (3), control<juce::Button> (ed, id (3, schema::band::bypass)));
     CHECK (ed.getSelectedSlot() == 3);
     mouseDownOn (ed.getColumn (1), ed.getColumn (1));
     CHECK (ed.getSelectedSlot() == 1);
@@ -673,7 +679,7 @@ TEST_CASE ("Editor: column order uses the lower edge, crossed edges are shown so
     ed.refreshFromProcessor();
     CHECK (ed.getColumn (3).getRangeText() == juce::String::fromUTF8 ("50 \xe2\x80\x93 8.0k Hz"));
     CHECK (ed.getColumn (3).getNameText() == "LOW MID");
-    CHECK (ed.getInspector().getTitleText() == "BAND");
+    CHECK (ed.getInspector().getTitleText() == juce::String::fromUTF8 ("BAND 3 \xc2\xb7 LOW MID"));
 }
 
 TEST_CASE ("Editor meters: both channels, nothing stale after hide / show or when audio stops", "[ui][editor]")
@@ -702,11 +708,11 @@ TEST_CASE ("Editor meters: both channels, nothing stale after hide / show or whe
     CHECK (r.proc.getGainReductionMeter().getGainReductionDb (1, 0) == 0.0f);
     CHECK (ed.getColumn (1).getGrBar().getCurrentDb() < -3.0f);
 
-    // Bypass dims the column's controls.
-    CHECK (control<juce::Slider> (ed, id (1, schema::band::thresh)).getParentComponent()->getAlpha() == 1.0f);
+    // Bypass dims the card's gain-reduction ladder.
+    CHECK (ed.getColumn (1).getGrBar().getAlpha() == 1.0f);
     setPlain (r.proc, id (1, schema::band::bypass), 1.0f);
     ed.refreshFromProcessor();
-    CHECK (control<juce::Slider> (ed, id (1, schema::band::thresh)).getParentComponent()->getAlpha() < 0.6f);
+    CHECK (ed.getColumn (1).getGrBar().getAlpha() < 0.6f);
     setPlain (r.proc, id (1, schema::band::bypass), 0.0f);
 
     // Remove while compressing, keep playing, undo: the old reduction must not reappear.
@@ -800,6 +806,7 @@ TEST_CASE ("Editor follows a state reload while open", "[ui][editor]")
     CHECK (ed.getSelectedSlot() == 1);                          // slot 2 no longer exists
     CHECK_FALSE (r.proc.getBandSlots().canUndo());              // history cleared by the load
     CHECK (control<juce::Button> (ed, id (1, schema::band::bypass)).getToggleState());
+    ed.selectSlot (3);                                           // the inspector shows the selected band
     CHECK_THAT (control<juce::Slider> (ed, id (3, schema::band::thresh)).getValue(), WithinAbs (-33.0, 1e-4));
 
     ed.selectSlot (3);
@@ -1230,9 +1237,8 @@ TEST_CASE ("Editor console: sidechain routing lives in the inspector's Detector 
     REQUIRE (r.editor != nullptr);
     auto& ed = *r.editor;
 
-    // The console has no separate routing or dynamics views.
-    for (auto* gone : { "action_viewSpectrum", "action_viewDynamics", "action_viewRouting" })
-        CHECK (findById (ed, gone) == nullptr);
+    // The Sidechain view only shows the routing; it is edited in the Detector tab.
+    CHECK (findById (ed, "action_viewRouting") == nullptr);
 
     for (int i = 0; i < 2; ++i) r.proc.getBandSlots().createBand();
     ed.refreshFromProcessor();
@@ -1300,11 +1306,15 @@ TEST_CASE ("Editor console: empty places, the needle and the clip meter", "[ui][
         CHECK (place.getHeight() == last.getHeight());
     }
 
-    // The needle: square-root scale from 0 to 20 dB, titled with the selected band.
-    CHECK (ui::NeedleMeter::angleFor (0.0f) == 50.0f);
+    // The needle: square-root scale from 0 dB (left) to 20 dB (right), titled with the selected
+    // band, inside the inspector's meter well.
+    CHECK (ui::NeedleMeter::angleFor (0.0f) == -50.0f);
     CHECK_THAT (ui::NeedleMeter::angleFor (5.0f), WithinAbs (0.0, 1e-4));
-    CHECK (ui::NeedleMeter::angleFor (20.0f) == -50.0f);
-    CHECK (ui::NeedleMeter::angleFor (40.0f) == -50.0f);
+    CHECK (ui::NeedleMeter::angleFor (20.0f) == 50.0f);
+    CHECK (ui::NeedleMeter::angleFor (40.0f) == 50.0f);
+    CHECK (ed.getNeedle().getParentComponent() == &ed.getInspector());
+    CHECK (ed.getNeedle().getBounds() == ed.getInspector().getMeterBounds());
+    CHECK (ed.getNeedle().getWidth() >= ui::theme::needleMinWidth);
     ed.selectSlot (2);
     CHECK (ed.getNeedle().getTitleText() == juce::String::fromUTF8 ("GAIN REDUCTION \xc2\xb7 BAND 2"));
     ed.selectSlot (0);
@@ -1558,16 +1568,18 @@ TEST_CASE ("Editor layout: eight bands fit without overlap and controls keep the
             CHECK_FALSE (col.getBounds().intersects (ed.getInspector().getBounds()));
             previous = col.getBounds();
 
-            for (auto* suffix : { schema::band::thresh, schema::band::ratio })
-            {
-                auto& s = control<juce::Slider> (col, id (slot, suffix));
-                CHECK (juce::jmin (s.getWidth(), s.getHeight() - 16) >= ui::theme::knobPrimary);
-            }
-            for (auto* suffix : { schema::band::attack, schema::band::release })
-            {
-                auto& s = control<juce::Slider> (col, id (slot, suffix));
-                CHECK (juce::jmin (s.getWidth(), s.getHeight() - 16) >= ui::theme::knobSecondary);
-            }
+            // The card keeps its band's bypass and remove buttons and the GR ladder.
+            CHECK (col.getLocalBounds().contains (control<juce::Button> (col, id (slot, schema::band::bypass)).getBounds()));
+            CHECK (col.getLocalBounds().contains (control<juce::Button> (col, "action_removeBand_" + std::to_string (slot)).getBounds()));
+            CHECK (col.getGrBar().getWidth() >= 40);
+        }
+
+        // The large controls of the selected band in the inspector.
+        for (auto* suffix : { schema::band::thresh, schema::band::ratio, schema::band::attack, schema::band::release })
+        {
+            auto& s = control<juce::Slider> (ed.getInspector(), id (4, suffix));
+            INFO ("primary " << suffix);
+            CHECK (juce::jmin (s.getWidth(), s.getHeight() - 28) >= ui::theme::knobPrimary);
         }
 
         // WCAG 2.2 target size: every button is at least 24 x 24.
@@ -1587,9 +1599,300 @@ TEST_CASE ("Editor layout: eight bands fit without overlap and controls keep the
             REQUIRE (c != nullptr);
             CHECK (c->getWidth() >= 32);
             CHECK (c->getHeight() >= 20);
-            CHECK (ed.getInspector().getLocalBounds().contains (c->getBoundsInParent().translated (c->getParentComponent()->getX(), c->getParentComponent()->getY())));
+            CHECK (ed.getInspector().getLocalBounds().contains (ed.getInspector().getLocalArea (c->getParentComponent(), c->getBoundsInParent())));
         }
     }
+}
+
+TEST_CASE ("Editor dynamics view: transfer curve, operating point and gain-reduction history", "[ui][editor][dynamics]")
+{
+    Rig r;
+    REQUIRE (r.editor != nullptr);
+    auto& ed = *r.editor;
+    auto& view = ed.getDynamics();
+
+    // View tabs.
+    CHECK (ed.getView() == ui::PluginEditor::View::Spectrum);
+    CHECK (ed.getSpectrum().isVisible());
+    CHECK_FALSE (view.isVisible());
+    click (ed, "action_viewDynamics");
+    CHECK (ed.getView() == ui::PluginEditor::View::Dynamics);
+    CHECK (view.isVisible());
+    CHECK_FALSE (ed.getSpectrum().isVisible());
+    CHECK (view.getBounds() == ed.getSpectrum().getBounds());
+    CHECK (control<juce::Button> (ed, "action_viewDynamics").getToggleState());
+
+    // No band: unity.
+    CHECK (view.getSelectedSlot() == 0);
+    CHECK (view.outputLevelDb (-20.0) == -20.0);
+
+    REQUIRE (r.proc.getBandSlots().createBand() == 1);
+    setPlain (r.proc, id (1, schema::band::fLo), 200.0f);
+    setPlain (r.proc, id (1, schema::band::fHi), 5000.0f);
+    setPlain (r.proc, id (1, schema::band::thresh), -30.0f);
+    setPlain (r.proc, id (1, schema::band::ratio), 4.0f);
+    setPlain (r.proc, id (1, schema::band::knee), 0.0f);
+    setPlain (r.proc, id (1, schema::band::range), 12.0f);
+    ed.refreshFromProcessor();
+    ed.selectSlot (1);
+    CHECK (view.getSelectedSlot() == 1);
+
+    // Static curve: unity below the threshold, 4:1 above, clamped by the range, makeup added.
+    CHECK_THAT (view.outputLevelDb (-50.0), WithinAbs (-50.0, 1e-4));
+    CHECK_THAT (view.outputLevelDb (-22.0), WithinAbs (-28.0, 1e-4));                // 8 dB over -> 2 dB out
+    CHECK_THAT (view.outputLevelDb (0.0), WithinAbs (-12.0, 1e-4));                  // range limit: 12 dB
+    setPlain (r.proc, id (1, schema::band::makeup), 3.0f);
+    CHECK_THAT (view.outputLevelDb (-50.0), WithinAbs (-47.0, 1e-4));
+    setPlain (r.proc, id (1, schema::band::makeup), 0.0f);
+
+    // Operating point: the input level that gives a reduction (inverse of the curve).
+    CHECK_THAT (view.inputLevelForReduction (-6.0), WithinAbs (-22.0, 1e-3));         // 6 dB reduction = 8 dB over at 4:1
+    CHECK_THAT (view.inputLevelForReduction (-12.0), WithinAbs (-14.0, 1e-3));        // start of the range limit
+    setPlain (r.proc, id (1, schema::band::knee), 12.0f);
+    for (double gr : { -0.5, -3.0, -9.0 })
+    {
+        const double in = view.inputLevelForReduction (gr);
+        CHECK_THAT (view.outputLevelDb (in) - in, WithinAbs (gr, 1e-3));              // round trip through the knee
+    }
+
+    // History: one value per tick, oldest first, for every band (not just the selected one).
+    std::array<float, ui::DynamicsView::historyLength> values {};
+    const int before = view.copyHistory (1, values.data(), (int) values.size());
+    test::OfflineRenderer renderer (r.proc);
+    REQUIRE (renderer.prepare (48000.0, 512, {}));
+    renderer.render (test::makeNoise (2, 24000, 3u, 0.7f), nullptr, { 512 });
+    ed.refreshFromProcessor();
+    const int after = view.copyHistory (1, values.data(), (int) values.size());
+    CHECK (after == before + 1);
+    CHECK (values[(size_t) after - 1] == ed.getColumn (1).getGrBar().getCurrentDb());
+    CHECK (values[(size_t) after - 1] < -3.0f);
+    CHECK (view.copyHistory (2, values.data(), (int) values.size()) == after);        // unused band: zeros, same length
+    CHECK (values[(size_t) after - 1] == 0.0f);
+    CHECK (view.copyHistory (0, values.data(), 8) == 0);
+
+    for (int i = 0; i < ui::DynamicsView::historyLength + 20; ++i) ed.refreshFromProcessor();
+    CHECK (view.copyHistory (1, values.data(), (int) values.size()) == ui::DynamicsView::historyLength);   // bounded
+    CHECK (values[ui::DynamicsView::historyLength - 1] == 0.0f);                       // audio stopped: back to zero
+
+    // Geometry: the two panels are inside the view and do not overlap.
+    CHECK (view.getLocalBounds().toFloat().contains (view.curveBounds()));
+    CHECK (view.getLocalBounds().toFloat().contains (view.historyBounds()));
+    CHECK_FALSE (view.curveBounds().intersects (view.historyBounds()));
+    CHECK (view.historyBounds().getWidth() > 300.0f);
+
+    click (ed, "action_viewSpectrum");
+    CHECK (ed.getSpectrum().isVisible());
+}
+
+TEST_CASE ("Editor sidechain view: sources, detector ranges, channels, warnings and selection", "[ui][editor][routing]")
+{
+    Rig r;
+    REQUIRE (r.editor != nullptr);
+    auto& ed = *r.editor;
+    auto& view = ed.getRouting();
+
+    // View tab: same place as the other displays.
+    CHECK_FALSE (view.isVisible());
+    click (ed, "action_viewSidechain");
+    CHECK (ed.getView() == ui::PluginEditor::View::Sidechain);
+    CHECK (view.isVisible());
+    CHECK_FALSE (ed.getSpectrum().isVisible());
+    CHECK_FALSE (ed.getDynamics().isVisible());
+    CHECK (view.getBounds() == ed.getSpectrum().getBounds());
+    CHECK (control<juce::Button> (ed, "action_viewSidechain").getToggleState());
+    CHECK_FALSE (control<juce::Button> (ed, "action_viewSpectrum").getToggleState());
+
+    // No bands: nothing routed.
+    ed.refreshFromProcessor();
+    CHECK (view.getRoutes().empty());
+    CHECK (view.getDescription() == "No bands.");
+    CHECK (view.sidechainStateText() == "Not connected");
+
+    for (int i = 0; i < 3; ++i) REQUIRE (r.proc.getBandSlots().createBand() == i + 1);
+    ed.refreshFromProcessor();
+    REQUIRE (view.getRoutes().size() == 3);
+
+    // Rows follow the column order; defaults: main input, own range, L/R.
+    {
+        std::vector<int> slots;
+        for (const auto& route : view.getRoutes()) slots.push_back (route.slot);
+        CHECK (slots == ed.getColumnOrder());
+        const auto& first = view.getRoutes()[0];
+        CHECK_FALSE (first.external);
+        CHECK (first.rangeMode == schema::scModeOwn);
+        CHECK (first.detLoHz == first.bandLoHz);
+        CHECK (first.detHiHz == first.bandHiHz);
+        CHECK (ui::RoutingView::labelText (first).startsWith ("Own range"));
+        CHECK (ui::RoutingView::channelText (first) == "L/R");
+    }
+
+    const auto routeOf = [&view] (int slot) -> const ui::RoutingView::Route&
+    {
+        for (const auto& route : view.getRoutes())
+            if (route.slot == slot) return route;
+        FAIL ("slot " << slot << " not shown");
+        return view.getRoutes().front();
+    };
+
+    // Band 2 follows band 3's range, and the label says so.
+    setPlain (r.proc, id (2, schema::band::scMode), (float) schema::scModeBand);
+    setPlain (r.proc, id (2, schema::band::scRef), 3.0f);
+    setPlain (r.proc, id (2, schema::band::scChan), 1.0f);
+    ed.refreshFromProcessor();
+    {
+        const auto& route = routeOf (2);
+        CHECK (route.rangeMode == schema::scModeBand);
+        CHECK (route.refSlot == 3);
+        CHECK (route.refUsed);
+        CHECK (route.detLoHz == plain (r.proc, id (3, schema::band::fLo)));
+        CHECK (route.detHiHz == plain (r.proc, id (3, schema::band::fHi)));
+        CHECK (ui::RoutingView::rangeText (route).startsWith ("Band 3 range ("));
+        CHECK (ui::RoutingView::channelText (route) == "Mid");
+    }
+
+    // A reference to an unused slot keeps that slot's range (as the DSP does) and says it is not in use;
+    // one beyond the parameter slots is the band's own range.
+    setPlain (r.proc, id (2, schema::band::scRef), 6.0f);
+    ed.refreshFromProcessor();
+    CHECK_FALSE (routeOf (2).refUsed);
+    CHECK (routeOf (2).detLoHz == plain (r.proc, id (6, schema::band::fLo)));
+    CHECK (ui::RoutingView::rangeText (routeOf (2)).endsWith ("not in use"));
+    setPlain (r.proc, id (2, schema::band::scRef), 12.0f);
+    ed.refreshFromProcessor();
+    CHECK (routeOf (2).rangeMode == schema::scModeOwn);
+    CHECK (routeOf (2).detLoHz == routeOf (2).bandLoHz);
+
+    // Band 3: a custom range.
+    setPlain (r.proc, id (3, schema::band::scMode), (float) schema::scModeCustom);
+    setPlain (r.proc, id (3, schema::band::scLo), 200.0f);
+    setPlain (r.proc, id (3, schema::band::scHi), 2000.0f);
+    ed.refreshFromProcessor();
+    CHECK_THAT (routeOf (3).detLoHz, WithinRel (200.0f, 1e-3f));
+    CHECK_THAT (routeOf (3).detHiHz, WithinRel (2000.0f, 1e-3f));
+    CHECK (ui::RoutingView::rangeText (routeOf (3)).startsWith ("Custom "));
+
+    // Band 1 on the external sidechain: a warning while the host has none connected.
+    setPlain (r.proc, id (1, schema::band::scSource), 1.0f);
+    ed.refreshFromProcessor();
+    CHECK (routeOf (1).external);
+    CHECK (routeOf (1).sidechainMissing);
+    CHECK (view.getDescription().contains ("Band 1 detects the sidechain"));
+    CHECK (view.getDescription().contains ("not compressing"));
+    {
+        test::OfflineRenderer renderer (r.proc);
+        REQUIRE (renderer.prepare (48000.0, 256, { 2, 2 }));     // the host connects a stereo sidechain
+        ed.refreshFromProcessor();
+        CHECK (view.getSidechainChannels() == 2);
+        CHECK (view.sidechainStateText() == "2 channels");
+        CHECK_FALSE (routeOf (1).sidechainMissing);
+        CHECK_FALSE (view.getDescription().contains ("not compressing"));
+    }
+
+    // Clicking a band selects it and opens the inspector's Detector tab.
+    ed.selectSlot (1);
+    ed.getInspector().setTab (ui::BandInspector::Tab::Band);
+    for (int i = 0; i < (int) view.getRoutes().size(); ++i)
+        CHECK (view.slotAt (view.rowBounds (i).getCentre()) == view.getRoutes()[(size_t) i].slot);
+    CHECK (view.slotAt (view.mainNodeBounds().getCentre()) == 0);
+    REQUIRE (view.onSelect != nullptr);
+    view.onSelect (3);
+    CHECK (ed.getSelectedSlot() == 3);
+    CHECK (view.getSelectedSlot() == 3);
+    CHECK (ed.getInspector().getTab() == ui::BandInspector::Tab::Detector);
+
+    // Removing a band takes its row away.
+    r.proc.getBandSlots().deleteBand (3);
+    ed.refreshFromProcessor();
+    CHECK (view.getRoutes().size() == 2);
+    CHECK (view.getSelectedSlot() != 3);
+
+    // Eight bands at the smallest window: rows stay inside the view, do not overlap and leave room
+    // for the source nodes and labels.
+    while (r.proc.getBandSlots().createBand() != 0) {}
+    ed.setSize (ui::PluginEditor::minWidth, ui::PluginEditor::minHeight);
+    ed.refreshFromProcessor();
+    REQUIRE (view.getRoutes().size() == (size_t) schema::kActiveSlots);
+    const auto local = view.getLocalBounds().toFloat();
+    for (int i = 0; i < schema::kActiveSlots; ++i)
+    {
+        INFO ("row " << i);
+        CHECK (local.contains (view.rowBounds (i)));
+        CHECK (view.rowBounds (i).getHeight() >= 12.0f);
+        CHECK (view.labelBounds (i).getX() >= view.mainNodeBounds().getRight() + 40.0f);
+        if (i > 0) CHECK_FALSE (view.rowBounds (i).intersects (view.rowBounds (i - 1).reduced (0.0f, 0.5f)));
+    }
+    CHECK (local.contains (view.mainNodeBounds()));
+    CHECK (local.contains (view.sidechainNodeBounds()));
+    CHECK_FALSE (view.mainNodeBounds().intersects (view.sidechainNodeBounds()));
+}
+
+TEST_CASE ("Editor display tabs: one view at a time, never saved, each fed by real data", "[ui][editor][views]")
+{
+    Rig r;
+    REQUIRE (r.editor != nullptr);
+    auto& ed = *r.editor;
+    const auto before = r.proc.getState().copyState().toXmlString();
+
+    auto& tabs = ed.getViewTabs();
+    REQUIRE (tabs.getNumItems() == 3);
+    CHECK (tabs.getItemText (0) == "Spectrum");
+    CHECK (tabs.getItemText (1) == "Dynamics");
+    CHECK (tabs.getItemText (2) == "Sidechain");
+    for (int i = 0; i < 3; ++i) CHECK (tabs.isItemEnabled (i));   // every view has its data source
+
+    for (auto [cid, v] : { std::pair { "action_viewDynamics", ui::PluginEditor::View::Dynamics },
+                           std::pair { "action_viewSidechain", ui::PluginEditor::View::Sidechain },
+                           std::pair { "action_viewSpectrum", ui::PluginEditor::View::Spectrum } })
+    {
+        click (ed, cid);
+        CHECK (ed.getView() == v);
+        const int shown = (int) ed.getSpectrum().isVisible() + (int) ed.getDynamics().isVisible() + (int) ed.getRouting().isVisible();
+        CHECK (shown == 1);
+    }
+    // The view is not part of the plugin state.
+    CHECK (r.proc.getState().copyState().toXmlString() == before);
+
+    // A new editor opens on the spectrum.
+    click (ed, "action_viewDynamics");
+    r.holder.reset();
+    r.holder = openEditor (r.proc);
+    r.editor = dynamic_cast<ui::PluginEditor*> (r.holder.get());
+    REQUIRE (r.editor != nullptr);
+    CHECK (r.editor->getView() == ui::PluginEditor::View::Spectrum);
+}
+
+TEST_CASE ("Editor header: the preset name is centred between its arrows", "[ui][editor][presets]")
+{
+    Rig r;
+    REQUIRE (r.editor != nullptr);
+    auto& ed = *r.editor;
+
+    for (int width : { ui::PluginEditor::minWidth, ui::PluginEditor::defaultWidth, ui::PluginEditor::maxWidth })
+    {
+        INFO ("editor width " << width);
+        ed.setSize (width, ui::PluginEditor::defaultHeight);
+        const auto field = ed.getPresetBox().getBounds();
+        const auto prev = ed.getPresetPrevious().getBounds();
+        const auto next = ed.getPresetNext().getBounds();
+        const auto save = ed.getPresetSave().getBounds();
+        // Symmetric arrows: the field's centre is the centre between them, so centred text is too.
+        CHECK (field.getX() - prev.getRight() == next.getX() - field.getRight());
+        CHECK (prev.getWidth() == next.getWidth());
+        CHECK_FALSE (field.intersects (prev));
+        CHECK_FALSE (field.intersects (next));
+        CHECK (save.getX() >= next.getRight());
+        CHECK (field.getWidth() >= 120);
+    }
+
+    // Short names are drawn whole, long ones shortened with an ellipsis inside the text area.
+    const auto area = ui::PluginEditor::PresetBox::textArea (ed.getPresetBox().getLocalBounds().toFloat());
+    const auto font = ui::theme::label (13.0f, 0.06f);
+    CHECK (ui::PluginEditor::PresetBox::displayedText ("Starter - Drums", area.getWidth()) == "Drums");
+    const juce::String longName ("An Extremely Long User Preset Name That Cannot Possibly Fit In The Field");
+    const auto shown = ui::PluginEditor::PresetBox::displayedText (longName, area.getWidth());
+    CHECK (shown.endsWith (juce::String::fromUTF8 ("\xe2\x80\xa6")));
+    CHECK (ui::theme::textWidth (font, shown) <= area.getWidth());
+    CHECK (shown.length() > 4);
 }
 
 TEST_CASE ("Theme tokens meet the contrast targets", "[ui][theme]")
@@ -1627,6 +1930,49 @@ TEST_CASE ("Theme tokens meet the contrast targets", "[ui][theme]")
 
 // Hidden (not run by ctest): renders the editor off-screen to PNG files for visual inspection.
 //   TL_SCREENSHOT_DIR=/some/dir tl_tests "[.screenshot]"
+// The broadband/music fixture (documented in "Editor screenshots"): deterministic, seeded, mono.
+namespace
+{
+struct MusicFixture
+{
+    juce::Random rng { 1234 };
+    double b0 = 0, b1 = 0, b2 = 0, b3 = 0, b4 = 0, b5 = 0, b6 = 0;
+    double hatPrev = 0.0;
+    std::int64_t n = 0;
+    float next()
+    {
+        constexpr double fs = 48000.0, twoPi = juce::MathConstants<double>::twoPi;
+        const double t = (double) n / fs;
+        const double white = rng.nextFloat() * 2.0 - 1.0;
+        b0 = 0.99886 * b0 + white * 0.0555179; b1 = 0.99332 * b1 + white * 0.0750759;
+        b2 = 0.96900 * b2 + white * 0.1538520; b3 = 0.86650 * b3 + white * 0.3104856;
+        b4 = 0.55000 * b4 + white * 0.5329522; b5 = -0.7616 * b5 - white * 0.0168980;
+        const double pink = (b0 + b1 + b2 + b3 + b4 + b5 + b6 + white * 0.5362) * 0.11;
+        b6 = white * 0.115926;
+        double v = 0.22 * pink;
+
+        const double beat = std::fmod (t, 0.5);
+        const double kickPhase = twoPi * (48.0 * beat + (110.0 - 48.0) * 0.04 * (1.0 - std::exp (-beat / 0.04)));
+        v += 0.5 * std::exp (-beat / 0.18) * std::sin (kickPhase);
+
+        const double bassEnv = 0.4 + 0.6 * std::exp (-beat / 0.3);
+        for (int h = 1; h <= 24; ++h)
+            v += bassEnv * 0.16 / h * std::sin (twoPi * 55.0 * h * t);
+
+        for (double f0 : { 220.0, 277.18, 329.63 })
+            for (int h = 1; h <= 6; ++h)
+                v += 0.04 / h * std::sin (twoPi * f0 * h * t + h);
+
+        const double hatBeat = std::fmod (t, 0.125);
+        const double hn = rng.nextFloat() * 2.0 - 1.0;
+        v += 0.12 * std::exp (-hatBeat / 0.025) * (hn - hatPrev) * 0.5;
+        hatPrev = hn;
+        ++n;
+        return (float) v;
+    }
+};
+} // namespace
+
 TEST_CASE ("Editor screenshots", "[.screenshot]")
 {
     const auto dir = juce::SystemStats::getEnvironmentVariable ("TL_SCREENSHOT_DIR", {});
@@ -1741,7 +2087,252 @@ TEST_CASE ("Editor screenshots", "[.screenshot]")
         {
             r.editor->setSize (ui::PluginEditor::minWidth, ui::PluginEditor::defaultHeight);
             save (*r.editor, "editor_8_bands_min_width");
+            r.editor->setSize (ui::PluginEditor::minWidth, ui::PluginEditor::minHeight);
+            save (*r.editor, "editor_8_bands_min_size");
         }
+    }
+
+    // The approved layout at the reference's aspect (1544 x 1018 is 1.517:1): four bands, band 2
+    // selected, a test signal of noise plus three tones through the real processor. Every value
+    // on screen comes from that state and that signal.
+    {
+        Rig r;
+        REQUIRE (r.editor != nullptr);
+        for (int i = 0; i < 4; ++i) r.proc.getBandSlots().createBand();
+        const float edges[4][2] { { 20.0f, 120.0f }, { 120.0f, 400.0f }, { 400.0f, 1800.0f }, { 2000.0f, 6000.0f } };
+        for (int slot = 1; slot <= 4; ++slot)
+        {
+            setPlain (r.proc, id (slot, schema::band::fLo), edges[slot - 1][0]);
+            setPlain (r.proc, id (slot, schema::band::fHi), edges[slot - 1][1]);
+            setPlain (r.proc, id (slot, schema::band::thresh), -30.0f);
+        }
+
+        test::OfflineRenderer renderer (r.proc);
+        REQUIRE (renderer.prepare (48000.0, 512, {}));
+        const auto signal = [] (int n, std::uint32_t seed)
+        {
+            auto b = test::makeNoise (2, n, seed, 0.08f);
+            static double phase[3] {};
+            const double hz[3] { 235.0, 1600.0, 6400.0 }, amp[3] { 0.35, 0.12, 0.06 };
+            for (int i = 0; i < n; ++i)
+            {
+                float v = 0.0f;
+                for (int k = 0; k < 3; ++k)
+                {
+                    v += (float) (amp[k] * std::sin (phase[k]));
+                    phase[k] += juce::MathConstants<double>::twoPi * hz[k] / 48000.0;
+                }
+                for (int c = 0; c < 2; ++c) b.addSample (c, i, v);
+            }
+            return b;
+        };
+        r.editor->setSize (1360, 896);
+        for (int i = 0; i < 30; ++i)
+        {
+            renderer.render (signal (2048, (std::uint32_t) (200 + i)), nullptr, { 512 });
+            r.editor->refreshFromProcessor();
+        }
+        r.editor->selectSlot (2);
+        r.editor->refreshFromProcessor();
+        save (*r.editor, "approved_default");
+
+        // The one-second peak read-out: a deterministic clock, a hover near the 235 Hz tone.
+        {
+            auto& v = r.editor->getSpectrum();
+            double nowMs = 10000.0;
+            v.setClockForTesting ([&nowMs] { return nowMs; });
+            v.hoverAt ({ v.xForFrequency (235.0), v.plotBounds().getY() + v.plotBounds().getHeight() * 0.6f });
+            nowMs += 999.0;
+            v.updatePeakHover();
+            CHECK_FALSE (v.isPeakCalloutVisible());
+            save (v, "tone_hover_999ms_spectrum_only");
+            nowMs += 1.0;
+            v.updatePeakHover();
+            CHECK (v.isPeakCalloutVisible());
+            v.repaint();
+            save (*r.editor, "approved_hover_visible");
+            save (v, "tone_hover_1000ms_spectrum_only");
+            juce::File (dir).getChildFile ("tone_hover_readout.txt")
+                .replaceWithText ("Three-tone fixture (white noise 0.08 + 235 Hz 0.35, 1.6 kHz 0.12, 6.4 kHz 0.06), 48 kHz.\n"
+                                  "Pointer at x(235 Hz), 60 % down the plot. Injected clock.\n"
+                                  "999 ms: visible=0\n1000 ms: visible=1, read-out " + juce::String (v.getPeakCalloutHz(), 2) + " Hz\n");
+            v.hoverExit();
+            v.setClockForTesting ({});
+        }
+
+        r.editor->setView (ui::PluginEditor::View::Dynamics);
+        r.editor->refreshFromProcessor();
+        save (*r.editor, "approved_view_dynamics");
+        r.editor->setView (ui::PluginEditor::View::Sidechain);
+        r.editor->refreshFromProcessor();
+        save (*r.editor, "approved_view_sidechain");
+        r.editor->setView (ui::PluginEditor::View::Spectrum);
+
+        save (r.editor->getInspector(), "approved_inspector_band_tab");
+        r.editor->getInspector().setTab (ui::BandInspector::Tab::Detector);
+        save (r.editor->getInspector(), "approved_inspector_detector_tab");
+        r.editor->getInspector().setTab (ui::BandInspector::Tab::Timing);
+        save (r.editor->getInspector(), "approved_inspector_timing_tab");
+        r.editor->getInspector().setTab (ui::BandInspector::Tab::Band);
+
+        // HiDPI: the same window at 125 % scale, rendered at 2x device pixels.
+        r.editor->setUiScalePercent (125);
+        r.editor->refreshFromProcessor();
+        save (*r.editor, "approved_scale_125_hidpi", 2.0f);
+        r.editor->setUiScalePercent (100);
+    }
+
+    // Visual evidence on broadband, music-like material (the project owns no recording). A
+    // deterministic synthetic mix, seeded, 48 kHz, identical on both channels:
+    //   pink noise (Kellet filter on juce::Random seed 1234, ~ -32 dBFS RMS)
+    //   + kick every 500 ms (sine sweeping 110 -> 48 Hz, 180 ms decay, peak 0.5)
+    //   + bass A1 55 Hz (band-limited saw, 24 harmonics, 0.16 / n, retriggered with the kick)
+    //   + pad A3 / C#4 / E4 (6 harmonics each, 0.04 / n)
+    //   + hats every 125 ms (differentiated noise, 25 ms decay, 0.12).
+    // Same processor state as the shots above (4 bands at -30 dB threshold, band 2 selected),
+    // 1360 x 896 at 2x, 1.28 s of audio in 2048-sample chunks, captured after the last refresh.
+    {
+        Rig r;
+        REQUIRE (r.editor != nullptr);
+        for (int i = 0; i < 4; ++i) r.proc.getBandSlots().createBand();
+        const float edges[4][2] { { 20.0f, 120.0f }, { 120.0f, 400.0f }, { 400.0f, 1800.0f }, { 2000.0f, 6000.0f } };
+        for (int slot = 1; slot <= 4; ++slot)
+        {
+            setPlain (r.proc, id (slot, schema::band::fLo), edges[slot - 1][0]);
+            setPlain (r.proc, id (slot, schema::band::fHi), edges[slot - 1][1]);
+            setPlain (r.proc, id (slot, schema::band::thresh), -30.0f);
+        }
+
+        MusicFixture music;
+
+        test::OfflineRenderer renderer (r.proc);
+        REQUIRE (renderer.prepare (48000.0, 512, {}));
+        r.editor->setSize (1360, 896);
+        int samplesRendered = 0;   // reported with the read-out, so the record states the real duration
+        for (int i = 0; i < 30; ++i)
+        {
+            juce::AudioBuffer<float> b (2, 2048);
+            for (int k = 0; k < 2048; ++k)
+            {
+                const float x = music.next();
+                b.setSample (0, k, x);
+                b.setSample (1, k, x);
+            }
+            renderer.render (b, nullptr, { 512 });
+            samplesRendered += b.getNumSamples();
+            r.editor->refreshFromProcessor();
+        }
+        r.editor->selectSlot (2);
+        r.editor->refreshFromProcessor();
+        save (*r.editor, "music_default");
+        save (r.editor->getSpectrum(), "music_default_spectrum_only");
+        // The whole editor at the default and the minimum window size, same state and signal.
+        r.editor->setSize (ui::PluginEditor::defaultWidth, ui::PluginEditor::defaultHeight);
+        r.editor->refreshFromProcessor();
+        save (*r.editor, "music_editor_default_size");
+        r.editor->setSize (ui::PluginEditor::minWidth, ui::PluginEditor::minHeight);
+        r.editor->refreshFromProcessor();
+        save (*r.editor, "music_editor_min_size");
+        r.editor->setSize (1360, 896);
+        for (int i = 0; i < 4; ++i)   // the analyzer again after the resizes (each refresh is a new frame)
+        {
+            juce::AudioBuffer<float> b (2, 2048);
+            for (int k = 0; k < 2048; ++k) { const float x = music.next(); b.setSample (0, k, x); b.setSample (1, k, x); }
+            renderer.render (b, nullptr, { 512 });
+            samplesRendered += b.getNumSamples();
+            r.editor->refreshFromProcessor();
+        }
+
+        // A visible peak read-out on this material: the pointer steps right from 40 Hz (8 px
+        // steps, mid-height, never on a handle) and stays one second at each spot until the first
+        // spot with a qualifying peak; the frequency shown is whatever the analyzer measured.
+        auto& v = r.editor->getSpectrum();
+        double nowMs = 20000.0;
+        v.setClockForTesting ([&nowMs] { return nowMs; });
+        bool shown = false;
+        for (float x = v.xForFrequency (40.0); x < v.plotBounds().getRight() && ! shown; x += 8.0f)
+        {
+            v.hoverExit();
+            v.hoverAt ({ x, v.plotBounds().getY() + v.plotBounds().getHeight() * 0.55f });
+            nowMs += 999.0;
+            v.updatePeakHover();
+            CHECK_FALSE (v.isPeakCalloutVisible());
+            nowMs += 1.0;
+            v.updatePeakHover();
+            shown = v.isPeakCalloutVisible();
+        }
+        CHECK (shown);
+        if (shown)
+        {
+            save (*r.editor, "music_hover_visible");
+            save (v, "music_hover_visible_spectrum_only");
+            juce::File (dir).getChildFile ("music_hover_readout.txt")
+                .replaceWithText ("Broadband/music fixture (see EditorTests.cpp), 48 kHz, 4 bands at -30 dB.\n"
+                                  "Rendered before the hover: " + juce::String (samplesRendered) + " samples ("
+                                  + juce::String (samplesRendered / 48000.0, 3) + " s; 1.28 s for music_default, "
+                                  "then 4 more 2048-sample chunks after the resized captures).\n"
+                                  "Read-out " + juce::String (v.getPeakCalloutHz(), 2) + " Hz, call-out bounds "
+                                  + v.getPeakCalloutBounds().toString() + "\n");
+        }
+        v.hoverExit();
+        v.setClockForTesting ({});
+    }
+
+    // Read-out avoidance: the pointer on a band's body shows its read-out along the top of the
+    // plot; a peak right under it must not be labelled on top of it. The output analyzer is fed
+    // directly with a full-scale 3 kHz test tone at 48 kHz (no processor), one band 1.5-9 kHz.
+    // First the same hover without the read-out (the preferred placement), then with it.
+    {
+        Rig r;
+        REQUIRE (r.editor != nullptr);
+        r.proc.getBandSlots().createBand();
+        setPlain (r.proc, id (1, schema::band::fHi), 9000.0f);
+        setPlain (r.proc, id (1, schema::band::fLo), 1500.0f);
+        setPlain (r.proc, id (1, schema::band::fHi), 9000.0f);
+        r.editor->setSize (1360, 896);
+        r.editor->selectSlot (1);
+        r.editor->refreshFromProcessor();
+
+        auto& v = r.editor->getSpectrum();
+        auto& a = v.outputAnalyzerForTesting();
+        a.setSampleRate (48000.0);
+        a.reset();
+        std::vector<float> tone (8192);
+        for (size_t i = 0; i < tone.size(); ++i)
+            tone[i] = (float) std::sin (juce::MathConstants<double>::twoPi * 3000.0 * (double) i / 48000.0);
+        a.push (tone.data(), (int) tone.size());
+        a.compute (1000.0f);
+
+        double nowMs = 30000.0;
+        v.setClockForTesting ([&nowMs] { return nowMs; });
+        const juce::Point<float> p { v.xForFrequency (3000.0), v.plotBounds().getCentreY() + v.plotBounds().getHeight() * 0.1f };
+        v.hoverAt (p);
+        nowMs += 1000.0;
+        v.updatePeakHover();
+        CHECK (v.isPeakCalloutVisible());
+        save (v, "readout_avoid_0_no_readout_spectrum_only");
+        const auto unobstructed = v.getPeakCalloutBounds();
+        v.hoverExit();
+
+        v.mouseMove (juce::MouseEvent (juce::Desktop::getInstance().getMainMouseSource(), p, {}, 0.0f, 0.0f, 0.0f, 0.0f, 0.0f,
+                                       &v, &v, juce::Time::getCurrentTime(), p, juce::Time::getCurrentTime(), 0, false));
+        nowMs += 1000.0;
+        v.updatePeakHover();
+        const auto readout = v.getBandReadoutBounds();
+        CHECK_FALSE (readout.isEmpty());
+        CHECK (unobstructed.intersects (readout));
+        CHECK_FALSE (v.getPeakCalloutBounds().intersects (readout));
+        save (v, "readout_avoid_1_with_readout_spectrum_only");
+        save (*r.editor, "readout_avoid_1_with_readout");
+        juce::File (dir).getChildFile ("readout_avoid.txt")
+            .replaceWithText ("3 kHz full-scale test tone fed to the output analyzer at 48 kHz; band 1 = 1.5-9 kHz; pointer on the band body.\n"
+                              "Without read-out: call-out " + unobstructed.toString() + "\n"
+                              "Read-out backing: " + readout.toString() + "\n"
+                              "With read-out: visible=" + juce::String ((int) v.isPeakCalloutVisible())
+                              + " suppressed=" + juce::String ((int) v.isPeakCalloutSuppressed())
+                              + " call-out " + v.getPeakCalloutBounds().toString() + "\n");
+        v.hoverExit();
+        v.setClockForTesting ({});
     }
 }
 
@@ -1793,4 +2384,358 @@ TEST_CASE ("Editor paint cost", "[.perf]")
         const double regionMs = median (*r.editor, spectrumArea, scale);
         std::printf ("paint cost at %.0fx: whole editor %.2f ms, spectrum repaint %.2f ms\n", (double) scale, editorMs, regionMs);
     }
+}
+
+// The Band tab's secondary row ends with two drop-downs whose captions are left-aligned. At the
+// minimum width they used to get the 4 px minimum gap, so "STEREO MODE" and "DIRECTION" read as one
+// phrase. They must keep a clear break, fit their captions without truncation and stay inside the
+// inspector, at the minimum and the default size.
+TEST_CASE ("Inspector: Stereo Mode and Direction captions stay apart at every size", "[ui][editor][inspector]")
+{
+    Rig r;
+    REQUIRE (r.editor != nullptr);
+    r.proc.getBandSlots().createBand();
+    r.editor->refreshFromProcessor();
+    r.editor->selectSlot (1);
+
+    for (auto size : { juce::Point<int> (ui::PluginEditor::minWidth, ui::PluginEditor::minHeight),
+                       juce::Point<int> (ui::PluginEditor::defaultWidth, ui::PluginEditor::defaultHeight) })
+    {
+        INFO ("editor " << size.x << " x " << size.y);
+        r.editor->setSize (size.x, size.y);
+        r.editor->refreshFromProcessor();
+        auto& inspector = r.editor->getInspector();
+
+        auto* stereoBox = findById (*r.editor, id (1, schema::band::stereoMode));
+        auto* directionBox = findById (*r.editor, id (1, schema::band::dynDir));
+        REQUIRE (stereoBox != nullptr);
+        REQUIRE (directionBox != nullptr);
+        auto* stereo = stereoBox->getParentComponent();
+        auto* direction = directionBox->getParentComponent();
+        REQUIRE (dynamic_cast<ui::ParamCombo*> (stereo) != nullptr);
+        REQUIRE (dynamic_cast<ui::ParamCombo*> (direction) != nullptr);
+
+        const auto sb = inspector.getLocalArea (stereo, stereo->getLocalBounds());
+        const auto db = inspector.getLocalArea (direction, direction->getLocalBounds());
+        INFO ("stereo " << sb.toString() << ", direction " << db.toString());
+        CHECK (db.getX() - sb.getRight() >= 12);
+        CHECK (inspector.getLocalBounds().contains (sb));
+        CHECK (inspector.getLocalBounds().contains (db));
+
+        // Each caption is drawn whole (never cut to three letters), so with the gap above the two
+        // captions cannot touch: a caption never draws past its own bounds.
+        for (auto [combo, full] : { std::pair { stereo, juce::String ("STEREO MODE") }, std::pair { direction, juce::String ("DIRECTION") } })
+        {
+            ui::CaptionLabel* caption = nullptr;
+            for (auto* child : combo->getChildren())
+                if (auto* c = dynamic_cast<ui::CaptionLabel*> (child)) caption = c;
+            REQUIRE (caption != nullptr);
+            CHECK (caption->getDrawnText() == full);
+            CHECK (caption->getRight() <= combo->getWidth());
+        }
+    }
+}
+
+TEST_CASE ("Analyzer tabs: keyboard focus adds its own ring and keeps the selected cyan outline", "[ui][editor][focus]")
+{
+    // Wiring: the analyzer's view tabs are the outlined variant and take focus; other switches are not.
+    {
+        Rig r;
+        REQUIRE (r.editor != nullptr);
+        auto* spectrumTab = dynamic_cast<juce::TextButton*> (findById (*r.editor, "action_viewSpectrum"));
+        REQUIRE (spectrumTab != nullptr);
+        CHECK ((bool) spectrumTab->getProperties().getWithDefault (ui::style::outlined, false));
+        CHECK (spectrumTab->getWantsKeyboardFocus());
+        CHECK (spectrumTab->getToggleState());
+        auto& os = control<ui::Segment> (*r.editor, schema::global::oversampling);
+        CHECK_FALSE (os.hasOutlinedSelection());
+        CHECK_FALSE ((bool) os.getCell (0)->getProperties().getWithDefault (ui::style::outlined, false));
+    }
+
+    // Drawing: hasKeyboardFocus needs a desktop window, so the focused state goes through the same
+    // production routine drawButtonBackground calls, with focus set explicitly.
+    const auto cell = juce::Rectangle<float> (2.0f, 1.0f, 80.0f, 24.0f);
+    const auto render = [&] (bool on, bool focused, bool outlined)
+    {
+        juce::Image img (juce::Image::ARGB, 84, 26, true);
+        juce::Graphics g (img);
+        g.fillAll (ui::theme::analyzerSurface);
+        ui::TlLookAndFeel::drawSegmentCellBackground (g, cell, { on, true, false, focused, outlined });
+        return img;
+    };
+    const int x = 42;
+    const int focusRow = 1;    // the cell's own edge: cell.reduced (0.5), 1 px
+    const int pillRow = 3;     // the pill edge: cell.reduced (2.5), where the selected outline sits
+    const auto bright = [] (juce::Colour c) { return c.getBrightness(); };
+
+    const auto selected = render (true, false, true);
+    const auto selectedFocused = render (true, true, true);
+    // The selected cyan outline is identical with and without focus.
+    CHECK (selectedFocused.getPixelAt (x, pillRow) == selected.getPixelAt (x, pillRow));
+    const auto edge = selected.getPixelAt (x, pillRow);
+    CHECK (edge.getFloatBlue() > edge.getFloatRed() + 0.15f);   // cyan, not the pale focus colour
+    // Focus adds a separate pale ring outside it, with a darker gap between the two.
+    const auto ring = selectedFocused.getPixelAt (x, focusRow);
+    INFO ("ring " << ring.toDisplayString (true) << ", edge " << edge.toDisplayString (true));
+    CHECK (bright (ring) > bright (selected.getPixelAt (x, focusRow)) + 0.5f);
+    CHECK (ring.getFloatRed() > 0.8f);                           // pale, not cyan
+    CHECK (bright (selectedFocused.getPixelAt (x, 2)) < bright (ring) - 0.3f);
+
+    // An unselected analyzer tab with focus shows the same ring.
+    CHECK (bright (render (false, true, true).getPixelAt (x, focusRow)) > bright (render (false, false, true).getPixelAt (x, focusRow)) + 0.5f);
+
+    // Ordinary filled switches keep their focus treatment: a dark stroke on the lit pill, nothing outside.
+    const auto filled = render (true, false, false);
+    const auto filledFocused = render (true, true, false);
+    CHECK (bright (filledFocused.getPixelAt (x, pillRow)) < bright (filled.getPixelAt (x, pillRow)) - 0.3f);
+    CHECK (filledFocused.getPixelAt (x, focusRow) == filled.getPixelAt (x, focusRow));
+}
+
+// Real keyboard focus needs a desktop window, so this capture runs only on request, under a display:
+//   TL_SCREENSHOT_DIR=/some/dir xvfb-run -a tl_tests "[.focus-screenshot]"
+TEST_CASE ("Analyzer tab focus screenshots", "[.focus-screenshot]")
+{
+    const auto dir = juce::SystemStats::getEnvironmentVariable ("TL_SCREENSHOT_DIR", {});
+    if (dir.isEmpty()) SKIP ("TL_SCREENSHOT_DIR is not set");
+
+    Rig r;
+    REQUIRE (r.editor != nullptr);
+    r.editor->setSize (ui::PluginEditor::defaultWidth, ui::PluginEditor::defaultHeight);
+    r.editor->addToDesktop (0);
+    r.editor->setVisible (true);
+    auto* tab = dynamic_cast<juce::TextButton*> (findById (*r.editor, "action_viewSpectrum"));
+    REQUIRE (tab != nullptr);
+    REQUIRE (tab->getToggleState());
+
+    auto& tabs = r.editor->getViewTabs();
+    const auto area = r.editor->getLocalArea (&tabs, tabs.getLocalBounds()).expanded (10, 6);
+    const auto save = [&] (const juce::String& name)
+    {
+        r.editor->repaint();
+        const auto image = r.editor->createComponentSnapshot (area, false, 4.0f);
+        juce::File file (juce::File (dir).getChildFile (name + ".png"));
+        file.deleteFile();
+        juce::FileOutputStream out (file);
+        REQUIRE (out.openedOk());
+        REQUIRE (juce::PNGImageFormat().writeImageToStream (image, out));
+    };
+
+    juce::Component::unfocusAllComponents();
+    REQUIRE_FALSE (tab->hasKeyboardFocus (false));
+    save ("analyzer_tab_selected_unfocused");
+
+    tab->grabKeyboardFocus();
+    REQUIRE (tab->hasKeyboardFocus (false));
+    save ("analyzer_tab_selected_focused");
+
+    // An unselected analyzer tab with focus, beside the selected one.
+    auto* dynTab = dynamic_cast<juce::TextButton*> (findById (*r.editor, "action_viewDynamics"));
+    REQUIRE (dynTab != nullptr);
+    dynTab->grabKeyboardFocus();
+    REQUIRE (dynTab->hasKeyboardFocus (false));
+    REQUIRE (tab->getToggleState());
+    save ("analyzer_tab_unselected_focused");
+
+    juce::Component::unfocusAllComponents();
+    r.editor->removeFromDesktop();
+}
+
+// M3-A integration evidence: the real editor with real model bindings, on the broadband/music
+// fixture, 1360 x 896 at 2x device pixels unless named otherwise. Written to
+// TL_INTEGRATION_SCREENSHOT_DIR, or TL_SCREENSHOT_DIR/integration.
+TEST_CASE ("Integration screenshots: band models in the Soft Glass editor", "[.screenshot]")
+{
+    auto dirPath = juce::SystemStats::getEnvironmentVariable ("TL_INTEGRATION_SCREENSHOT_DIR", {});
+    if (dirPath.isEmpty())
+    {
+        const auto base = juce::SystemStats::getEnvironmentVariable ("TL_SCREENSHOT_DIR", {});
+        if (base.isEmpty()) SKIP ("TL_SCREENSHOT_DIR is not set");
+        dirPath = juce::File (base).getChildFile ("integration").getFullPathName();
+    }
+    const juce::File dir (dirPath);
+    REQUIRE (dir.createDirectory().wasOk());
+
+    const auto save = [&dir] (juce::Component& c, const juce::String& name, float pixelScale = 2.0f)
+    {
+        const auto image = c.createComponentSnapshot (c.getLocalBounds(), false, pixelScale);
+        juce::File file (dir.getChildFile (name + ".png"));
+        file.deleteFile();
+        juce::FileOutputStream out (file);
+        REQUIRE (out.openedOk());
+        REQUIRE (juce::PNGImageFormat().writeImageToStream (image, out));
+    };
+
+    MusicFixture music;
+    const auto feed = [&music] (test::OfflineRenderer& renderer, ui::PluginEditor& ed, int chunks)
+    {
+        for (int i = 0; i < chunks; ++i)
+        {
+            juce::AudioBuffer<float> b (2, 2048);
+            for (int k = 0; k < 2048; ++k) { const float x = music.next(); b.setSample (0, k, x); b.setSample (1, k, x); }
+            renderer.render (b, nullptr, { 512 });
+            ed.refreshFromProcessor();
+        }
+    };
+    const float edges4[4][2] { { 20.0f, 120.0f }, { 120.0f, 400.0f }, { 400.0f, 1800.0f }, { 2000.0f, 6000.0f } };
+    const auto fourBands = [&edges4] (PluginProcessor& p)
+    {
+        for (int i = 0; i < 4; ++i) p.getBandSlots().createBand();
+        for (int slot = 1; slot <= 4; ++slot)
+        {
+            setPlain (p, id (slot, schema::band::fLo), edges4[slot - 1][0]);
+            setPlain (p, id (slot, schema::band::fHi), edges4[slot - 1][1]);
+            setPlain (p, id (slot, schema::band::thresh), -30.0f);
+        }
+    };
+    juce::StringArray log;
+
+    // 1-3: band 2 under each model, picked on its card (the inspector follows the parameter).
+    {
+        Rig r;
+        REQUIRE (r.editor != nullptr);
+        fourBands (r.proc);
+        setPlain (r.proc, id (2, schema::band::fetRatio), 1.0f);        // 8:1
+        test::OfflineRenderer renderer (r.proc);
+        REQUIRE (renderer.prepare (48000.0, 512, {}));
+        r.editor->setSize (1360, 896);
+        r.editor->selectSlot (2);
+        const char* names[] { "01_precision_selected", "02_fet_classic_selected", "03_opto_leveler_selected" };
+        for (int m = 0; m < 3; ++m)
+        {
+            r.editor->getColumn (2).getModelSelector().setSelectedItemIndex (m, juce::sendNotificationSync);
+            REQUIRE (plain (r.proc, id (2, schema::band::model)) == (float) m);
+            feed (renderer, *r.editor, 20);
+            REQUIRE ((int) r.editor->getInspector().getShownModel() == m);
+            save (*r.editor, names[m]);
+            log.add (juce::String (names[m]) + ": band 2 model " + r.editor->getColumn (2).getModelText());
+        }
+    }
+
+    // 4, 6-9, 10, 11: four bands with mixed models.
+    {
+        Rig r;
+        REQUIRE (r.editor != nullptr);
+        fourBands (r.proc);
+        setPlain (r.proc, id (1, schema::band::model), 1.0f);
+        setPlain (r.proc, id (2, schema::band::model), 2.0f);
+        setPlain (r.proc, id (4, schema::band::model), 1.0f);
+        setPlain (r.proc, id (4, schema::band::fetRatio), 2.0f);
+        test::OfflineRenderer renderer (r.proc);
+        REQUIRE (renderer.prepare (48000.0, 512, {}));
+        r.editor->setSize (1360, 896);
+        feed (renderer, *r.editor, 30);
+        r.editor->selectSlot (2);
+        r.editor->refreshFromProcessor();
+        save (*r.editor, "04_four_bands_mixed_models");
+        log.add ("04_four_bands_mixed_models: FET / Opto / Precision / FET 12:1, band 2 selected");
+
+        auto& v = r.editor->getSpectrum();
+        CHECK_FALSE (v.isPeakCalloutVisible());
+        save (*r.editor, "06_spectrum_default_no_callout");
+        log.add ("06_spectrum_default_no_callout: no hover, call-out visible = 0");
+
+        double nowMs = 50000.0;
+        v.setClockForTesting ([&nowMs] { return nowMs; });
+        bool shown = false;
+        for (float x = v.xForFrequency (40.0); x < v.plotBounds().getRight() && ! shown; x += 8.0f)
+        {
+            v.hoverExit();
+            v.hoverAt ({ x, v.plotBounds().getY() + v.plotBounds().getHeight() * 0.55f });
+            nowMs += 999.0;
+            v.updatePeakHover();
+            CHECK_FALSE (v.isPeakCalloutVisible());
+            nowMs += 1.0;
+            v.updatePeakHover();
+            shown = v.isPeakCalloutVisible();
+        }
+        CHECK (shown);
+        if (shown)
+        {
+            v.repaint();
+            save (*r.editor, "07_spectrum_hover_callout_1s");
+            log.add ("07_spectrum_hover_callout_1s: read-out " + juce::String (v.getPeakCalloutHz(), 2) + " Hz after 1000 ms (999 ms: hidden)");
+        }
+        v.hoverExit();
+        v.setClockForTesting ({});
+
+        r.editor->selectSlot (1);   // FET band: the model's static curve and its measured reduction
+        r.editor->setView (ui::PluginEditor::View::Dynamics);
+        feed (renderer, *r.editor, 10);
+        save (*r.editor, "08_dynamics_view_fet_band");
+        log.add ("08_dynamics_view_fet_band: band 1 FET Classic 4:1 static curve, GR history from the meter");
+        setPlain (r.proc, id (2, schema::band::scSource), 1.0f);   // stored External on an Opto band: wire from main
+        setPlain (r.proc, id (3, schema::band::scSource), 1.0f);   // Precision band External, not connected: amber
+        r.editor->setView (ui::PluginEditor::View::Sidechain);
+        r.editor->refreshFromProcessor();
+        save (*r.editor, "09_sidechain_view");
+        log.add ("09_sidechain_view: band 2 (Opto) External kept but main input; band 3 (Precision) External, not connected");
+        setPlain (r.proc, id (2, schema::band::scSource), 0.0f);
+        setPlain (r.proc, id (3, schema::band::scSource), 0.0f);
+        r.editor->setView (ui::PluginEditor::View::Spectrum);
+        r.editor->selectSlot (2);
+
+        r.editor->setSize (ui::PluginEditor::minWidth, ui::PluginEditor::minHeight);
+        feed (renderer, *r.editor, 4);
+        save (*r.editor, "10_minimum_size");
+        log.add ("10_minimum_size: " + juce::String (ui::PluginEditor::minWidth) + " x " + juce::String (ui::PluginEditor::minHeight));
+
+        r.editor->setSize (1360, 896);
+        feed (renderer, *r.editor, 4);
+        save (*r.editor, "11_hidpi_2x", 2.0f);
+        log.add ("11_hidpi_2x: 1360 x 896 at 2x device pixels (2720 x 1792); component snapshot, not a real HiDPI display");
+    }
+
+    // 5: eight active bands, mixed models.
+    {
+        Rig r;
+        REQUIRE (r.editor != nullptr);
+        for (int i = 0; i < schema::kActiveSlots; ++i) r.proc.getBandSlots().createBand();
+        const float lo[8] { 20, 60, 150, 400, 1000, 2500, 5000, 10000 }, hi[8] { 60, 150, 400, 1000, 2500, 5000, 10000, 20000 };
+        for (int slot = 1; slot <= 8; ++slot)
+        {
+            setPlain (r.proc, id (slot, schema::band::fLo), lo[slot - 1]);
+            setPlain (r.proc, id (slot, schema::band::fHi), hi[slot - 1]);
+            setPlain (r.proc, id (slot, schema::band::thresh), -32.0f);
+            setPlain (r.proc, id (slot, schema::band::model), (float) (slot % 3));
+        }
+        test::OfflineRenderer renderer (r.proc);
+        REQUIRE (renderer.prepare (48000.0, 512, {}));
+        r.editor->setSize (1360, 896);
+        feed (renderer, *r.editor, 30);
+        r.editor->selectSlot (5);
+        r.editor->refreshFromProcessor();
+        save (*r.editor, "05_eight_bands_mixed_models");
+        log.add ("05_eight_bands_mixed_models: slot % 3 -> Precision / FET / Opto, band 5 (Opto) selected");
+    }
+
+    // 12: model controls before and after recalling a user preset (temporary preset directory).
+    {
+        const juce::TemporaryFile tempDir;
+        Rig r;
+        REQUIRE (r.editor != nullptr);
+        PresetManager presets (r.proc, tempDir.getFile());
+        fourBands (r.proc);
+        setPlain (r.proc, id (2, schema::band::model), 1.0f);
+        setPlain (r.proc, id (2, schema::band::fetRatio), 3.0f);
+        setPlain (r.proc, id (2, schema::band::fetAttack), 80.0f);
+        setPlain (r.proc, id (3, schema::band::model), 2.0f);
+        REQUIRE (presets.saveUser ("Integration models").wasOk());
+        for (int slot = 1; slot <= 4; ++slot) setPlain (r.proc, id (slot, schema::band::model), slot == 1 ? 2.0f : 0.0f);
+        test::OfflineRenderer renderer (r.proc);
+        REQUIRE (renderer.prepare (48000.0, 512, {}));
+        r.editor->setSize (1360, 896);
+        r.editor->selectSlot (2);
+        feed (renderer, *r.editor, 20);
+        save (*r.editor, "12a_before_preset_recall");
+        REQUIRE (presets.loadByName ("Integration models").wasOk());
+        feed (renderer, *r.editor, 20);
+        REQUIRE (r.editor->getInspector().getShownModel() == ui::BandInspector::Model::FetClassic);
+        save (*r.editor, "12b_after_preset_recall");
+        log.add ("12a/12b: before Opto / Precision / Precision / Precision; after recall FET 20:1 80 us / Opto on bands 2 / 3");
+        tempDir.getFile().deleteRecursively();
+    }
+
+    dir.getChildFile ("screenshots.txt").replaceWithText (
+        "Component snapshots of the real editor (Linux, software renderer), broadband/music fixture of EditorTests.cpp.\n"
+        + log.joinIntoString ("\n") + "\n");
 }

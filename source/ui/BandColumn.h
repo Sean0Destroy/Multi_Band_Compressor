@@ -7,9 +7,11 @@
 
 namespace tl::ui
 {
-/** One console strip, permanently tied to a parameter slot (1..8). The editor only shows the
-    strips of used slots. Header (slot chip, name by frequency, range; selects the band), gain
-    reduction ladder, threshold, ratio, attack and release, then bypass and remove. */
+/** One compact band card, permanently tied to a parameter slot (1..8). The editor only shows the
+    cards of used slots. Header (slot chip, name by frequency, range; selects the band), the
+    gain-reduction ladder, the band's compressor model selector (bound to bN_model, the same
+    parameter as the inspector's model switch), then bypass and remove. The dynamics controls live
+    in the inspector of the selected band. */
 class BandColumn final : public juce::Component
 {
 public:
@@ -47,7 +49,14 @@ public:
     void resized() override;
     void mouseDown (const juce::MouseEvent&) override;
 
-    static constexpr int headerHeight = 50;
+    /** The card's model selector: a compact drop-down bound to bN_model (PRECISION, FET CLASSIC,
+        OPTO LEVELER), drawn as the recessed pill of the approved card. */
+    juce::ComboBox& getModelSelector() noexcept { return modelBox; }
+    /** The model as the card shows it, e.g. "FET CLASSIC". */
+    juce::String getModelText() const { return modelBox.getText(); }
+    static const juce::StringArray& modelLabels();
+
+    static constexpr int headerHeight = 44;
 
 private:
     /** The strip header: a real button, so that a band can be selected from the keyboard. */
@@ -67,29 +76,41 @@ private:
     bool selected = false, bypassedLook = false;
     juce::String shownRange, shownName;
 
+    /** A ComboBox whose text is drawn tracked like the card's other legends. */
+    struct ModelBox final : public juce::ComboBox
+    {
+        void paintOverChildren (juce::Graphics&) override;
+    };
+
     Header select { *this };
+    ModelBox modelBox;
+    std::unique_ptr<juce::AudioProcessorValueTreeState::ComboBoxAttachment> modelAttachment;
     ParamToggle bypass;
     juce::TextButton remove;
     GrBar grBar;
-    ParamKnob threshold { 10.0f, 8.0f, 0.18f }, ratio { 10.0f, 8.0f, 0.18f },
-              attack { 10.0f, 8.0f, 0.18f }, release { 10.0f, 8.0f, 0.18f };
+    juce::Rectangle<int> grLegendBounds;
 
     JUCE_DECLARE_NON_COPYABLE_WITH_LEAK_DETECTOR (BandColumn)
 };
 
-/** What stands in an unused place of the strip row: hatched, dashed edge, "Empty" and "+ Add". */
+/** What stands in an unused place of the band row: a dashed edge and a round "+" (add a band). */
 class EmptyStrip final : public juce::Component
 {
 public:
     EmptyStrip();
     std::function<void()> onAdd;
-    juce::TextButton& getAddButton() noexcept { return add; }
+    juce::Button& getAddButton() noexcept { return add; }
 
     void paint (juce::Graphics&) override;
     void resized() override;
 
 private:
-    juce::TextButton add;
+    /** The round "+" in the middle of the place. Its text stays "+" for screen readers and tests. */
+    struct AddButton final : public juce::TextButton
+    {
+        void paintButton (juce::Graphics&, bool highlighted, bool down) override;
+    };
+    AddButton add;
 
     JUCE_DECLARE_NON_COPYABLE_WITH_LEAK_DETECTOR (EmptyStrip)
 };

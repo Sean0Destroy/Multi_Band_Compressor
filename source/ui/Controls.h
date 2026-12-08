@@ -21,6 +21,7 @@ inline const juce::Identifier mono { "tlMono" };         // text in DM Mono, as 
 inline const juce::Identifier plain { "tlPlain" };       // text as given (not upper case)
 inline const juce::Identifier knob { "tlKnob" };         // rotary slider with a legend under the knob
 inline const juce::Identifier small { "tlSmall" };       // small button text (strip footer, reset)
+inline const juce::Identifier outlined { "tlOutlined" }; // segment cell lit as an outline, not a filled pill
 }
 
 class TlLookAndFeel final : public juce::LookAndFeel_V4
@@ -48,6 +49,14 @@ public:
 
     /** Colour a lit button shows: ice, or amber for bypass and listen (buttonOnColourId). */
     static juce::Colour onColour (const juce::Button&);
+
+    /** What a segment cell's background depends on. drawButtonBackground fills this from the
+        button; it is public so a test can draw the focused state without a desktop window. */
+    struct SegmentCellState
+    {
+        bool on = false, enabled = true, highlighted = false, focused = false, outlined = false;
+    };
+    static void drawSegmentCellBackground (juce::Graphics&, juce::Rectangle<float> cellBounds, SegmentCellState);
 };
 
 /** A legend: upper case, tracked Jost. Its text keeps the case it was given (tests and screen
@@ -85,6 +94,9 @@ public:
                        const juce::String& captionText, const juce::String& accessibleTitle,
                        juce::Colour accentColour);
     void clearParameter();
+    /** Changes the legend and the accessible title without rebinding (a model renames a shared
+        control, e.g. Threshold shown as Peak Reduction). */
+    void setCaption (const juce::String& captionText, const juce::String& accessibleTitle);
     /** Legend drawn in place of the caption text (which screen readers and tests still see). */
     void setShortCaption (const juce::String& t) { caption.setShortText (t); }
     /** Legend drawn only when the caption does not fit the knob's width. */
@@ -186,6 +198,11 @@ public:
     void setSwitchId (const juce::String& componentId, const juce::String& accessibleTitle);
     juce::TextButton* getCell (int index) const { return buttons[index]; }
 
+    /** The lit cell drawn as a cyan outline on a dark tint instead of a filled pill (the analyzer's
+        view tabs). Every other switch keeps the filled pill. */
+    void setOutlinedSelection (bool shouldOutline);
+    bool hasOutlinedSelection() const noexcept { return outlined; }
+
     /** Width the cells need for their text. */
     int getPreferredWidth() const;
 
@@ -201,6 +218,7 @@ private:
     juce::StringArray itemTexts;
     int selected = -1;
     const bool mono;
+    bool outlined = false;
 
     JUCE_DECLARE_NON_COPYABLE_WITH_LEAK_DETECTOR (Segment)
 };
@@ -215,11 +233,41 @@ public:
     /** `displayTexts` replaces the cell texts (same count as the choices); empty: the choices. */
     void setParameter (juce::AudioProcessorValueTreeState&, const juce::String& paramId,
                        const juce::String& accessibleTitle, const juce::StringArray& displayTexts = {});
+    /** Unbinds: the cells stay, nothing is lit, a click changes nothing. */
+    void clearParameter();
+    /** Called after a click has been written to the parameter (onChange is the binding's own). */
+    std::function<void (int index)> onUserChange;
 
 private:
     std::unique_ptr<juce::ParameterAttachment> attachment;
 
     JUCE_DECLARE_NON_COPYABLE_WITH_LEAK_DETECTOR (ParamSegment)
+};
+
+/** A choice parameter as a segmented switch with its legend above (stepped FET ratios, Opto
+    mode): the same footprint as a ParamCombo, so it takes a drop-down's place in a row. */
+class ParamSwitch final : public juce::Component
+{
+public:
+    explicit ParamSwitch (bool monoCells = false);
+
+    void setParameter (juce::AudioProcessorValueTreeState&, const juce::String& paramId,
+                       const juce::String& captionText, const juce::String& accessibleTitle,
+                       const juce::StringArray& displayTexts = {});
+    void clearParameter() { segment.clearParameter(); }
+
+    ParamSegment& getSegment() noexcept { return segment; }
+    const CaptionLabel& getCaption() const noexcept { return caption; }
+    void setTooltip (const juce::String& t) { segment.setTooltip (t); }
+
+    void resized() override;
+    void enablementChanged() override { caption.setEnabled (isEnabled()); segment.setEnabled (isEnabled()); }
+
+private:
+    CaptionLabel caption;
+    ParamSegment segment;
+
+    JUCE_DECLARE_NON_COPYABLE_WITH_LEAK_DETECTOR (ParamSwitch)
 };
 
 /** Bool parameter as a latching text button (lit = parameter true). */

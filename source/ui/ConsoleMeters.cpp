@@ -8,8 +8,10 @@ const juce::String minusSign = juce::String::fromUTF8 ("\xe2\x88\x92");
 
 juce::String withMinus (const juce::String& s) { return s.replace ("-", minusSign); }
 
-// The needle's drawing, in the 200 x 118 units of the design.
-constexpr float kCx = 100.0f, kCy = 112.0f, kRadius = 86.0f;
+// The meter face, in the 240 x 170 units of the design: the pivot sits low in the face, under its
+// bottom edge's lip, and the scale arc spans +/-50 degrees around it.
+constexpr float kFaceW = 240.0f, kFaceH = 170.0f;
+constexpr float kCx = 120.0f, kCy = 176.0f, kRadius = 118.0f;
 }
 
 // =============================================================================================
@@ -21,7 +23,7 @@ NeedleMeter::NeedleMeter()
 
 float NeedleMeter::angleFor (float reductionDb) noexcept
 {
-    return 50.0f - 100.0f * std::sqrt (juce::jlimit (0.0f, 20.0f, reductionDb) / 20.0f);
+    return -50.0f + 100.0f * std::sqrt (juce::jlimit (0.0f, 20.0f, reductionDb) / 20.0f);
 }
 
 juce::String NeedleMeter::getTitleText() const
@@ -63,61 +65,89 @@ void NeedleMeter::paint (juce::Graphics& g)
 {
     paintedAngle = angle;
     const auto bounds = getLocalBounds().toFloat();
+
+    // A dark bezel well, then the ivory face fitted inside it at the design's aspect.
     theme::drawWell (g, bounds);
-
-    auto r = bounds.reduced (12.0f, 10.0f);
-    g.setColour (theme::textMid);
-    theme::drawTracked (g, getTitleText(), r.removeFromTop (14.0f), juce::Justification::centredLeft, theme::label (10.0f, 0.28f));
-    r.removeFromTop (4.0f);
-
-    // Fit the 200 x 118 drawing to the width (or the height).
-    const float s = juce::jmin (r.getWidth() / 200.0f, r.getHeight() / 118.0f);
-    const float ox = r.getCentreX() - 100.0f * s, oy = r.getY();
+    const auto inner = bounds.reduced (8.0f);
+    const float s = juce::jmin (inner.getWidth() / kFaceW, inner.getHeight() / kFaceH);
+    const auto face = juce::Rectangle<float> (kFaceW * s, kFaceH * s).withCentre (inner.getCentre());
+    const float ox = face.getX(), oy = face.getY();
     const auto at = [&] (float degrees, float radius)
     {
         const float a = juce::degreesToRadians (degrees);
         return juce::Point<float> (ox + (kCx + radius * std::sin (a)) * s, oy + (kCy - radius * std::cos (a)) * s);
     };
 
-    // Ice scale: a thin arc with a faint glow; ticks and figures in the secondary text colour.
+    juce::Path facePath;
+    facePath.addRoundedRectangle (face, 6.0f * s);
+    g.setGradientFill (juce::ColourGradient (theme::ivory, face.getX(), face.getY(),
+                                             theme::ivoryShade, face.getX(), face.getBottom(), false));
+    g.fillPath (facePath);
+    {
+        // A soft vignette and the lit top edge of the glass.
+        juce::Graphics::ScopedSaveState save (g);
+        g.reduceClipRegion (facePath);
+        g.setGradientFill (juce::ColourGradient (juce::Colours::black.withAlpha (0.0f), face.getCentreX(), face.getCentreY(),
+                                                 juce::Colours::black.withAlpha (0.18f), face.getX(), face.getY(), true));
+        g.fillRect (face);
+        g.setColour (juce::Colours::white.withAlpha (0.35f));
+        g.fillRect (face.getX(), face.getY(), face.getWidth(), 1.0f);
+    }
+    g.setColour (juce::Colours::black.withAlpha (0.45f));
+    g.drawRoundedRectangle (face.reduced (0.5f), 6.0f * s, 1.0f);
+
+    const auto ink = theme::ivoryInk;
+    g.setColour (ink);
+    theme::drawTracked (g, upward ? "UPWARD GAIN" : "GAIN REDUCTION",
+                        juce::Rectangle<float> (ox, oy + 12.0f * s, kFaceW * s, 16.0f * s), juce::Justification::centred,
+                        theme::label (12.0f * s, 0.16f));
+
+    // Scale: the arc, ticks every step and figures at 0, 3, 6, 10 and 20 dB (square-root spacing).
     juce::Path arc;
     arc.addCentredArc (ox + kCx * s, oy + kCy * s, kRadius * s, kRadius * s, 0.0f,
                        juce::degreesToRadians (-50.0f), juce::degreesToRadians (50.0f), true);
-    g.setColour (theme::iceGlow);
-    g.strokePath (arc, juce::PathStrokeType (4.0f * s, juce::PathStrokeType::curved, juce::PathStrokeType::rounded));
-    g.setColour (theme::accent);
-    g.strokePath (arc, juce::PathStrokeType (1.2f * s, juce::PathStrokeType::curved, juce::PathStrokeType::rounded));
-    g.setColour (theme::textMid);
+    g.strokePath (arc, juce::PathStrokeType (1.3f * s, juce::PathStrokeType::curved, juce::PathStrokeType::rounded));
 
-    g.setFont (theme::mono (9.0f * s));
-    for (int db : { 0, 1, 2, 3, 4, 6, 8, 10, 14, 20 })
+    g.setFont (theme::label (12.0f * s));
+    for (int db : { 0, 1, 2, 3, 4, 5, 6, 8, 10, 12, 15, 20 })
     {
         const float a = angleFor ((float) db);
-        const bool major = db % 2 == 0 || db > 8;
-        g.drawLine ({ at (a, kRadius), at (a, kRadius - (major ? 9.0f : 5.0f)) }, 1.2f * s);
-        if (db == 0 || db == 2 || db == 6 || db == 10 || db == 20)
+        const bool major = db == 0 || db == 3 || db == 6 || db == 10 || db == 20;
+        g.drawLine ({ at (a, kRadius), at (a, kRadius + (major ? 9.0f : 5.0f)) }, (major ? 1.5f : 1.0f) * s);
+        if (major)
         {
-            const auto p = at (a, kRadius + 10.0f);
-            const auto text = db == 0 ? juce::String ("0") : (upward ? juce::String ("+") : minusSign) + juce::String (db);
-            g.drawText (text, juce::Rectangle<float> (40.0f * s, 12.0f * s).withCentre (p), juce::Justification::centred, false);
+            const auto p = at (a, kRadius + 19.0f);
+            const auto text = db == 0 ? juce::String ("0") : (upward ? juce::String ("+") : juce::String()) + juce::String (db);
+            g.drawText (text, juce::Rectangle<float> (30.0f * s, 14.0f * s).withCentre (p), juce::Justification::centred, false);
         }
     }
+    theme::drawTracked (g, "dB", juce::Rectangle<float> (40.0f * s, 14.0f * s).withCentre ({ ox + kCx * s, oy + (kCy - kRadius + 42.0f) * s }),
+                        juce::Justification::centred, theme::label (12.0f * s, 0.1f));
 
-    g.setColour (theme::textLow);
-    // Low on the left of the hub, where the needle never passes.
-    theme::drawTracked (g, upward ? "dB UP" : "dB GR", juce::Rectangle<float> (ox + 18.0f * s, oy + (kCy - 12.0f) * s, 62.0f * s, 12.0f * s),
-                        juce::Justification::centred, theme::label (8.0f * s, 0.3f));
+    // Screws in the lower corners.
+    for (float sx : { 14.0f, kFaceW - 14.0f })
+    {
+        const auto screw = juce::Rectangle<float> (9.0f * s, 9.0f * s).withCentre ({ ox + sx * s, oy + (kFaceH - 14.0f) * s });
+        g.setColour (ink.withAlpha (0.35f));
+        g.fillEllipse (screw);
+        g.setColour (ink.withAlpha (0.6f));
+        g.drawEllipse (screw, 0.8f);
+    }
 
-    // Needle (with a faint glow) and hub.
-    g.setColour (theme::iceGlow);
-    g.drawLine ({ at (angle, 0.0f), at (angle, kRadius - 4.0f) }, 4.0f * s);
-    g.setColour (theme::textHi);
-    g.drawLine ({ at (angle, 0.0f), at (angle, kRadius - 4.0f) }, 1.6f * s);
-    const auto hub = juce::Rectangle<float> (10.0f * s, 10.0f * s).withCentre ({ ox + kCx * s, oy + kCy * s });
-    g.setColour (theme::elevated);
-    g.fillEllipse (hub);
-    g.setColour (theme::capEdge);
-    g.drawEllipse (hub, 1.0f);
+    // Needle (clipped to the face) and the dark hub at the bottom edge.
+    {
+        juce::Graphics::ScopedSaveState save (g);
+        g.reduceClipRegion (facePath);
+        g.setColour (juce::Colours::black.withAlpha (0.12f));
+        g.drawLine ({ at (angle, 0.0f).translated (2.0f * s, 1.0f * s), at (angle, kRadius + 4.0f).translated (2.0f * s, 1.0f * s) }, 2.0f * s);
+        g.setColour (ink);
+        g.drawLine ({ at (angle, 0.0f), at (angle, kRadius + 4.0f) }, 1.8f * s);
+        const auto hub = juce::Rectangle<float> (34.0f * s, 34.0f * s).withCentre ({ ox + kCx * s, oy + kCy * s });
+        g.setGradientFill (juce::ColourGradient (theme::elevated, hub.getX(), hub.getY(), theme::room, hub.getX(), hub.getBottom(), false));
+        g.fillEllipse (hub);
+        g.setColour (juce::Colours::black.withAlpha (0.5f));
+        g.drawEllipse (hub, 1.0f);
+    }
 }
 
 // =============================================================================================

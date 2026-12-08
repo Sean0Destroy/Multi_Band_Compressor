@@ -1,0 +1,24 @@
+#!/bin/bash
+# shasum -a 256 [FILE]  (stdin when no FILE), built on sha256sum
+#   STUB_SHASUM_FAIL=all                 every call exits 1 with no output
+#   STUB_SHASUM_FAIL_CONTENT=REGEX       calls whose input matches REGEX, after STUB_SHASUM_SKIP (0)
+#                                        such calls, behave as STUB_SHASUM_MODE: fail (default) or garbage
+. "$(dirname "$0")/_stublib.sh"
+file=""
+while [ $# -gt 0 ]; do
+  case "$1" in -a) shift 2 ;; --) shift ;; -*) shift ;; *) file="$1"; shift ;; esac
+done
+tmp="$(mktemp)"; trap 'rm -f "$tmp"' EXIT
+if [ -n "$file" ]; then cat -- "$file" > "$tmp" || exit 1; label="$file"; else cat > "$tmp"; label="-"; fi
+if [ "${STUB_SHASUM_FAIL:-}" = all ]; then echo "shasum: read error (stub)" >&2; exit 1; fi
+if [ -n "${STUB_SHASUM_FAIL_CONTENT:-}" ] && grep -aqE "$STUB_SHASUM_FAIL_CONTENT" "$tmp"; then
+  n="$(stub_count shasum_match)"
+  if [ "$n" -gt "${STUB_SHASUM_SKIP:-0}" ]; then
+    case "${STUB_SHASUM_MODE:-fail}" in
+      garbage) echo "zzzz-not-a-hash  $label"; exit 0 ;;
+      *) echo "shasum: read error (stub)" >&2; exit 1 ;;
+    esac
+  fi
+fi
+h="$(sha256sum < "$tmp")" || exit 1
+printf '%s  %s\n' "${h%% *}" "$label"

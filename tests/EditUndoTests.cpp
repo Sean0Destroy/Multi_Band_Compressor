@@ -263,8 +263,9 @@ TEST_CASE ("Editor: knob edits through a control and the Undo button", "[undo][u
     auto* ed = dynamic_cast<ui::PluginEditor*> (holder.get());
     REQUIRE (ed != nullptr);
     ed->refreshFromProcessor();
+    ed->selectSlot (1);
 
-    // The column's threshold knob, as the user would turn it (a drag notification around it).
+    // The inspector's threshold knob, as the user would turn it (a drag notification around it).
     juce::Slider* knob = nullptr;
     std::function<void (juce::Component&)> find = [&] (juce::Component& c)
     {

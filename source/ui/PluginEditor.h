@@ -7,21 +7,23 @@
 #include "BandInspector.h"
 #include "ConsoleMeters.h"
 #include "Controls.h"
+#include "DynamicsView.h"
 #include "PluginProcessor.h"
 #include "MeterRail.h"
+#include "RoutingView.h"
 #include "SpectrumView.h"
 
 namespace tl::ui
 {
-/** The plugin editor, laid out as a console faceplate.
-      Header:  Tone Legion lockup and MULTIBAND, presets, A/B, latency and fixed latency, scale, bypass
-               (undo / redo: Ctrl/Cmd+Z and Ctrl/Cmd+Shift+Z; add a band: an empty place or a drag
-               across the spectrum; status messages: the display's title strip)
-      Body:    left, the spectrum display (takes any extra height), the row of band strips (used
-               slots ordered by frequency, then empty places) and, under them, the gain-reduction
-               needle and the inspector of the selected band; right, the master strip (meters and
-               loudness, input / mix / output, overlap and automatic gain, colour, output clipper
-               with its clip meter).
+/** The plugin editor, laid out as the approved Multiband faceplate.
+      Header:  Tone Legion lockup and MULTIBAND, presets (name centred between its arrows), Save,
+               A/B, Low Latency, scale, bypass (undo / redo: Ctrl/Cmd+Z and Ctrl/Cmd+Shift+Z; add a
+               band: an empty place or a drag across the spectrum)
+      Body:    left, the display panel with its Spectrum / Dynamics / Sidechain tabs and status
+               line (takes any extra height), the row of eight compact band cards (used slots
+               ordered by frequency, then empty places) and the inspector of the selected band with
+               its gain-reduction meter; right, the master strip (meters and loudness, input / mix /
+               output, overlap and automatic gain, colour, output clipper with its clip meter).
     Runs entirely on the message thread; it only reads lock-free values the audio thread
     publishes (used mask, parameter atomics, GR meter, level, loudness and clip meters). */
 class PluginEditor final : public juce::AudioProcessorEditor,
@@ -66,6 +68,17 @@ public:
     EmptyStrip& getEmptyStrip (int index) { return *placeholders[(size_t) juce::jlimit (0, schema::kActiveSlots - 1, index)]; }
     BandInspector& getInspector() noexcept { return inspector; }
     SpectrumView& getSpectrum() noexcept { return spectrum; }
+    DynamicsView& getDynamics() noexcept { return dynamics; }
+    /** The Sidechain view: what each band's detector listens to (main input or the external
+        sidechain, frequency range, channels). */
+    RoutingView& getRouting() noexcept { return routing; }
+
+    /** The display: the spectrum with the bands, the selected band's dynamics, or the detector
+        routing. Not saved; an editor opens on the spectrum. */
+    enum class View { Spectrum, Dynamics, Sidechain };
+    void setView (View);
+    View getView() const noexcept { return view; }
+    Segment& getViewTabs() noexcept { return viewTabs; }
     MeterRail& getMeterRail() noexcept { return meterRail; }
     NeedleMeter& getNeedle() noexcept { return needle; }
     ClipView& getClipView() noexcept { return clipView; }
@@ -102,13 +115,14 @@ public:
     static constexpr int masterClipHeight = 2 * masterPad + masterRow + masterGap + ClipView::preferredHeight + masterGap + ParamKnob::heightFor (40);
     static constexpr int masterSectionsHeight = masterTrioHeight + masterOverlapHeight + masterColourHeight + masterClipHeight;
     static constexpr int masterMinHeight = MeterRail::minHeight + masterSectionsHeight + 2;
+    static constexpr int leftMinHeight = theme::displayTabHeight + theme::displayMinHeight + 4 + theme::rowGap * 2 + stripRowHeight + bottomRowHeight;
     static constexpr int chromeHeight = theme::headerHeight + theme::bodyPadTop + theme::bodyPadBottom;
-    static constexpr int defaultWidth = 1320,
+    static constexpr int defaultWidth = 1360,
                          defaultHeight = chromeHeight + theme::displayHeight + theme::rowGap * 2 + stripRowHeight + bottomRowHeight;
-    // Eight strips of the minimum width and the master strip must always fit.
+    // Eight cards of the minimum width and the master strip must always fit.
     static constexpr int minWidth = 2 * theme::earWidth + 2 * theme::bodyPadSide + schema::kActiveSlots * theme::columnMinWidth
                                     + (schema::kActiveSlots - 1) * theme::stripGap + theme::bodyGap + theme::masterWidth,
-                         minHeight = chromeHeight + masterMinHeight;
+                         minHeight = chromeHeight + (masterMinHeight > leftMinHeight ? masterMinHeight : leftMinHeight);
     static constexpr int maxWidth = 1920, maxHeight = 1200;      // at 100 %; every limit scales with the window
     static constexpr int timerHz = 30;
     static constexpr int idleTicksBeforeMetersClear = 8;   // about 270 ms without a processed block
@@ -146,11 +160,24 @@ private:
         void paint (juce::Graphics& g) override { if (painter) painter (g); }
     };
 
-    /** The preset field: the preset's name alone; opens the preset menu. */
+public:
+    /** The preset field: the preset's name alone, centred in the field (between the arrows,
+        which sit symmetrically either side of it), shortened with an ellipsis when too long;
+        opens the preset menu. */
     struct PresetBox final : public juce::TextButton
     {
         void paintButton (juce::Graphics&, bool highlighted, bool down) override;
+        /** What paint draws in a field `width` wide: the name without the starter prefix,
+            shortened with "..." to fit. */
+        static juce::String displayedText (const juce::String& name, float width);
+        static juce::Rectangle<float> textArea (juce::Rectangle<float> field) { return field.reduced (16.0f, 0.0f); }
     };
+    PresetBox& getPresetBox() noexcept { return presetName; }
+    juce::Button& getPresetPrevious() noexcept { return presetPrevious; }
+    juce::Button& getPresetNext() noexcept { return presetNext; }
+    juce::Button& getPresetSave() noexcept { return presetSave; }
+
+private:
 
     /** A small arrow button (previous / next preset). */
     struct ArrowButton final : public juce::Button
@@ -177,7 +204,7 @@ private:
     int uiScalePercent = 100;
 
     // Header
-    juce::Rectangle<int> brandBounds, presetGroupBounds;
+    juce::Rectangle<int> brandBounds, presetGroupBounds, displayBounds;
     ArrowButton presetPrevious { true }, presetNext { false };
     PresetBox presetName;
     juce::TextButton presetSave, abA, abB;
@@ -192,6 +219,10 @@ private:
 
     // Left column
     SpectrumView spectrum;
+    DynamicsView dynamics;
+    RoutingView routing;
+    Segment viewTabs;
+    View view = View::Spectrum;
     std::array<std::unique_ptr<BandColumn>, schema::kActiveSlots> columns;
     std::array<std::unique_ptr<EmptyStrip>, schema::kActiveSlots> placeholders;
     NeedleMeter needle;

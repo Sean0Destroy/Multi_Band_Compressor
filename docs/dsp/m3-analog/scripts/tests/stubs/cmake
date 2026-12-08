@@ -1,0 +1,7 @@
+#!/bin/bash
+# configure: no-op. --build DIR ...: copies the fake bundles from STUB_CMAKE_ART into the artefact folder.
+if [ "${1:-}" = "--build" ]; then
+  out="$2/ToneLegionMultiband_artefacts/Release"
+  mkdir -p "$out" && cp -a "$STUB_CMAKE_ART/." "$out/" || exit 1
+fi
+exit 0
