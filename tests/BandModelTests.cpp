@@ -12,6 +12,7 @@
 #include <vector>
 
 #include "ParameterSchema.h"
+#include "PresetManager.h"
 #include "dsp/AnalogModels.h"
 #include "support/AllocationCounter.h"
 #include "support/DspTestSupport.h"
@@ -704,4 +705,112 @@ TEST_CASE ("M3-A plugin 13: latency does not depend on the model, and model gain
                                                        << " (delayed onset " << onset << ")");
     CHECK (first >= onset);
     CHECK (first <= onset + 48);
+}
+
+TEST_CASE ("M3-A plugin: presets, deterministic start, bypass and other sample rates", "[m3a][plugin][state]")
+{
+    // Starter presets predate the model fields: loading one over a FET band restores Precision.
+    {
+        PluginProcessor p;
+        p.getBandSlots().createBand();
+        const auto dir = juce::File::getSpecialLocation (juce::File::tempDirectory).getChildFile ("tl_m3a_presets");
+        dir.deleteRecursively();
+        PresetManager presets (p, dir);
+        setBand (p, 1, schema::band::model, (float) BandModel::FetClassic);
+        setBand (p, 1, schema::band::modelColour, 90.0f);
+        REQUIRE (presets.saveUser ("m3a model").wasOk());
+
+        const auto list = presets.list();
+        REQUIRE (! list.empty());
+        REQUIRE (list.front().builtIn);
+        REQUIRE (presets.load (list.front()).wasOk());
+        for (int slot = 1; slot <= schema::kActiveSlots; ++slot)
+            CHECK (p.getState().getRawParameterValue (schema::bandParamId (slot, schema::band::model))->load() == 0.0f);
+
+        REQUIRE (presets.loadByName ("m3a model").wasOk());
+        CHECK (p.getState().getRawParameterValue ("b1_model")->load() == 1.0f);
+        CHECK_THAT (p.getState().getRawParameterValue ("b1_modelColour")->load(), Catch::Matchers::WithinRel (90.0f, 1e-4f));
+        dir.deleteRecursively();
+    }
+
+    // Two fresh instances with the same model settings render identically (deterministic start).
+    const auto renderModels = []
+    {
+        Rig r (3, { 2, 0 });
+        r.band (1, schema::band::model, (float) BandModel::FetClassic);
+        r.band (2, schema::band::model, (float) BandModel::OptoLeveler);
+        for (int s = 1; s <= 3; ++s) r.band (s, "thresh", -36.0f);
+        r.prepare();
+        return r.render (makeNoise (2, 48000, 11u, 0.5f));
+    };
+    CHECK (bitIdentical (renderModels(), renderModels()));
+
+    // Bypass with model bands: the dry signal, delayed by the reported latency.
+    {
+        Rig r (2, { 1, 0 });
+        r.band (1, schema::band::model, (float) BandModel::FetClassic);
+        r.band (2, schema::band::model, (float) BandModel::OptoLeveler);
+        r.band (1, "lookahead", 2.0f);
+        r.prepare();
+        const auto in = makeNoise (1, 24000, 5u, 0.5f);
+        const auto out = r.renderer.render (in, nullptr, { 128 }, true);
+        const int lat = r.proc->getLatencySamples();
+        for (int i = lat; i < in.getNumSamples(); ++i) REQUIRE (out.getSample (0, i) == in.getSample (0, i - lat));
+    }
+
+    // 44.1 and 96 kHz: static reduction at the band centre and the FET release time follow the
+    // same calibration as at 48 kHz.
+    for (double fs : { 44100.0, 96000.0 })
+    {
+        INFO ("fs " << fs);
+        const auto sine = [fs] (double f, double seconds, double peakDb)
+        {
+            juce::AudioBuffer<float> b (1, (int) std::lround (seconds * fs));
+            for (int i = 0; i < b.getNumSamples(); ++i) b.setSample (0, i, (float) (dbToLin (peakDb) * std::sin (2.0 * kPiD * f * i / fs)));
+            return b;
+        };
+        for (auto m : { BandModel::FetClassic, BandModel::OptoLeveler })
+        {
+            Rig r;
+            wideModelBand (r, m, -30.0f, 0.0f);
+            REQUIRE (r.renderer.prepare (fs, 512, r.layout));
+            const auto in = sine (1000.0, 4.0, -12.0);
+            const auto out = r.renderer.render (in, nullptr, { 1, 37, 128, 512 });
+            const int len = (int) fs, from = in.getNumSamples() - len;
+            double ei = 0.0, eo = 0.0;
+            for (int i = from; i < from + len; ++i) { ei += (double) in.getSample (0, i) * in.getSample (0, i); eo += (double) out.getSample (0, i) * out.getSample (0, i); }
+            const double got = 10.0 * std::log10 (eo / ei);
+            const double detDb = 20.0 * std::log10 (detectorGain (1000.0, 40.0, 16000.0, fs));
+            const double R = m == BandModel::FetClassic ? FetCore::kRatios[0] : OptoCore::kCompressRatio;
+            const double W = m == BandModel::FetClassic ? FetCore::kKneeDb[0] : OptoCore::kCompressKneeDb;
+            const double predicted = -staticReduction (-12.0 + detDb + 30.0, R - 1.0, W);
+            WARN ((m == BandModel::FetClassic ? "FET" : "Opto") << " at " << fs << " Hz: static " << got << " dB, predicted " << predicted << " dB");
+            CHECK (std::abs (got - predicted) <= 1.0);
+        }
+        {
+            Rig r;
+            wideModelBand (r, BandModel::FetClassic, -30.0f, 0.0f);
+            r.band (1, schema::band::fetAttack, 20.0f);
+            r.band (1, schema::band::fetRelease, 250.0f);
+            REQUIRE (r.renderer.prepare (fs, 512, r.layout));
+            auto in = sine (1000.0, 2.25, -16.5);
+            const int hitStart = (int) std::lround (0.2 * fs), hitEnd = (int) std::lround (0.25 * fs);
+            for (int i = 0; i < in.getNumSamples(); ++i) if (i < hitStart || i >= hitEnd) in.setSample (0, i, 0.0f);
+            std::vector<float> g ((size_t) in.getNumSamples(), 1.0f);
+            dsp::GainTrace tr;
+            tr.data[0][0] = g.data();
+            tr.capacity = in.getNumSamples();
+            r.proc->getEngine().setGainTrace (&tr);
+            r.renderer.render (in, nullptr, { 128 });
+            r.proc->getEngine().setGainTrace (nullptr);
+            const auto dbv = toDb (g);
+            const double start = dbv[(size_t) hitEnd - 1];
+            long a = hitEnd; while (dbv[(size_t) a] > start) ++a;
+            long b = a; while (b < (long) dbv.size() && dbv[(size_t) b] > 0.37 * start) ++b;
+            const double ms = (double) (b - a) / fs * 1000.0;
+            WARN ("FET release 250 ms knob at " << fs << " Hz: " << ms << " ms from " << start << " dB");
+            CHECK (ms >= 0.98 * 250.0);
+            CHECK (ms <= 1.05 * 250.0);
+        }
+    }
 }
